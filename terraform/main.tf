@@ -1,83 +1,71 @@
 terraform {
   required_providers {
-    kubernetes = {
-      source  = "hashicorp/kubernetes"
-      version = "~> 2.30"
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
     }
   }
 }
 
-provider "kubernetes" {
-  config_path = "~/.kube/config"
+provider "aws" {
+  region = "us-east-1"
 }
 
-resource "kubernetes_deployment" "student_management" {
-  metadata {
-    name = "student-management"
-    labels = {
-      app = "student-management"
-    }
-  }
+data "aws_ami" "ubuntu" {
+  most_recent = true
+  owners      = ["099720109477"] # Canonical
 
-  spec {
-    replicas = 1
-
-    selector {
-      match_labels = {
-        app = "student-management"
-      }
-    }
-
-    template {
-      metadata {
-        labels = {
-          app = "student-management"
-        }
-      }
-
-      spec {
-        container {
-          image = "hajerbgh/student-management:latest"
-          name  = "student-management"
-
-          port {
-            container_port = 8089
-          }
-
-          env {
-            name  = "SPRING_DATASOURCE_URL"
-            value = "jdbc:mysql://host.docker.internal:3306/studentdb?createDatabaseIfNotExist=true"
-          }
-          env {
-            name  = "SPRING_DATASOURCE_USERNAME"
-            value = "root"
-          }
-          env {
-            name  = "SPRING_DATASOURCE_PASSWORD"
-            value = ""
-          }
-        }
-      }
-    }
+  filter {
+    name   = "name"
+    values = ["ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*"]
   }
 }
 
-resource "kubernetes_service" "student_management_service" {
-  metadata {
-    name = "student-management-service"
+resource "aws_security_group" "student_sg" {
+  name        = "student-management-sg"
+  description = "Allow HTTP 8089 and SSH 22 for student-management"
+
+  ingress {
+    from_port   = 8089
+    to_port     = 8089
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
-  spec {
-    selector = {
-      app = "student-management"
-    }
-
-    port {
-      port        = 8089
-      target_port = 8089
-      node_port   = 30089
-    }
-
-    type = "NodePort"
+  ingress {
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
   }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "aws_instance" "student_app" {
+  ami                    = data.aws_ami.ubuntu.id
+  instance_type          = "t3.micro"
+  vpc_security_group_ids = [aws_security_group.student_sg.id]
+
+  user_data = <<-EOF
+              #!/bin/bash
+              apt-get update -y
+              apt-get install -y docker.io
+              systemctl start docker
+              systemctl enable docker
+              docker run -d -p 8089:8089 --name student-management hajerbgh/student-management:latest
+              EOF
+
+  tags = {
+    Name = "student-management-departement"
+  }
+}
+
+output "instance_public_ip" {
+  value = aws_instance.student_app.public_ip
 }
