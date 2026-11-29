@@ -1,0 +1,96 @@
+pipeline {
+    agent any
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10', artifactNumToKeepStr: '5'))
+    }
+    environment {
+        JAVA_HOME = '/opt/jdk17'
+        PATH = "/opt/jdk17/bin:${env.PATH}"
+        SONAR_HOST_URL = 'http://sonarqube:9000'
+        SONAR_PROJECT_KEY = 'student-management-course'
+    }
+    stages {
+        stage('Checkout') {
+            steps {
+                deleteDir()
+                checkout scm
+                sh 'git log -1 --oneline'
+            }
+        }
+        stage('Environment') {
+            steps {
+                sh '''
+                    set -eu
+                    java -version
+                    sh ./mvnw -B -ntp -version
+                    docker version
+                    curl -fsS "$SONAR_HOST_URL/api/system/status" | grep -q '"status"[[:space:]]*:[[:space:]]*"UP"'
+                '''
+            }
+        }
+        stage('Build, Tests & Coverage') {
+            steps {
+                sh '''
+                    set -eu
+                    sh ./mvnw -B -ntp clean verify
+                    # Standardize the reporting path even if the earlier POM fix was not committed.
+                    if [ ! -s target/site/jacoco/jacoco.xml ]; then
+                        sh ./mvnw -B -ntp jacoco:report
+                        report=$(find target -type f -name jacoco.xml -print -quit)
+                        test -n "$report"
+                        mkdir -p target/site/jacoco
+                        cp -R "$(dirname "$report")/." target/site/jacoco/
+                    fi
+                    test -s target/site/jacoco/jacoco.xml
+                    test -s target/site/jacoco/index.html
+                    test -s target/student-management-0.0.1-SNAPSHOT.jar
+                    test -s target/surefire-reports/TEST-tn.esprit.studentmanagement.services.CourseServiceTest.xml
+                    test -s target/surefire-reports/TEST-tn.esprit.studentmanagement.controllers.CourseControllerTest.xml
+                    test -s target/surefire-reports/TEST-tn.esprit.studentmanagement.services.CourseServiceIntegrationTest.xml
+                    test -s target/surefire-reports/TEST-tn.esprit.studentmanagement.StudentManagementApplicationTests.xml
+                '''
+            }
+            post {
+                always {
+                    junit testResults: 'target/surefire-reports/TEST-*.xml', allowEmptyResults: true
+                }
+            }
+        }
+        stage('SonarQube & Quality Gate') {
+            steps {
+                withCredentials([string(credentialsId: 'course-sonar-token', variable: 'SONAR_TOKEN')]) {
+                    sh '''
+                        set +x
+                        sh ./mvnw -B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:5.2.0.4988:sonar \\
+                          "-Dsonar.host.url=$SONAR_HOST_URL" \\
+                          "-Dsonar.projectKey=$SONAR_PROJECT_KEY" \\
+                          '-Dsonar.projectName=Student Management - Course' \\
+                          '-Dsonar.inclusions=**/entities/Course.java,**/repositories/CourseRepository.java,**/services/ICourseService.java,**/services/CourseService.java,**/controllers/CourseController.java,**/dto/CourseRequest.java,**/dto/CourseResponse.java,**/mappers/CourseMapper.java,**/exceptions/*Course*.java' \\
+                          '-Dsonar.test.inclusions=**/Course*Test.java,**/MySqlTestConfiguration.java,**/StudentManagementApplicationTests.java' \\
+                          '-Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml' \\
+                          '-Dsonar.junit.reportPaths=target/surefire-reports' \\
+                          '-Dsonar.java.source=17' \\
+                          "-Dsonar.java.jdkHome=$JAVA_HOME" \\
+                          '-Dsonar.qualitygate.wait=true' \\
+                          '-Dsonar.qualitygate.timeout=300'
+                    '''
+                }
+            }
+        }
+        stage('Archive validated JAR') {
+            steps {
+                archiveArtifacts artifacts: 'target/student-management-0.0.1-SNAPSHOT.jar', fingerprint: true
+            }
+        }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: 'target/site/jacoco/**,target/surefire-reports/**,target/logs/*.log', allowEmptyArchive: true
+        }
+        success { echo 'CI PASSED: tests, package and Quality Gate validated.' }
+        unsuccessful { echo 'CI did not pass. Inspect the failed stage before delivery.' }
+    }
+}
