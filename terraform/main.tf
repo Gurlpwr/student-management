@@ -11,61 +11,65 @@ provider "aws" {
   region = "us-east-1"
 }
 
-data "aws_ami" "ubuntu" {
-  most_recent = true
-  owners      = ["099720109477"] # Canonical
+data "aws_iam_role" "lab_role" {
+  name = "LabRole"
+}
 
+data "aws_vpc" "default" {
+  default = true
+}
+
+data "aws_subnets" "eks_subnets" {
   filter {
-    name   = "name"
-    values = ["ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*"]
+    name   = "vpc-id"
+    values = [data.aws_vpc.default.id]
+  }
+  filter {
+    name   = "availability-zone"
+    values = ["us-east-1a", "us-east-1b", "us-east-1c", "us-east-1d", "us-east-1f"]
   }
 }
 
-resource "aws_security_group" "student_sg" {
-  name        = "student-management-sg"
-  description = "Allow HTTP 8089 and SSH 22 for student-management"
+resource "aws_eks_cluster" "student_eks" {
+  name     = "student-eks"
+  role_arn = data.aws_iam_role.lab_role.arn
 
-  ingress {
-    from_port   = 8089
-    to_port     = 8089
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  ingress {
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+  vpc_config {
+    subnet_ids              = data.aws_subnets.eks_subnets.ids
+    endpoint_public_access  = true
+    endpoint_private_access = true
   }
 }
 
-resource "aws_instance" "student_app" {
-  ami                    = data.aws_ami.ubuntu.id
-  instance_type          = "t3.micro"
-  vpc_security_group_ids = [aws_security_group.student_sg.id]
-
-  user_data = <<-EOF
-              #!/bin/bash
-              apt-get update -y
-              apt-get install -y docker.io
-              systemctl start docker
-              systemctl enable docker
-              docker run -d -p 8089:8089 --name student-management hajerbgh/student-management:latest
-              EOF
-
-  tags = {
-    Name = "student-management-departement"
-  }
+resource "aws_security_group_rule" "allow_nodeport_30089" {
+  type              = "ingress"
+  from_port         = 30089
+  to_port           = 30089
+  protocol          = "tcp"
+  cidr_blocks       = ["0.0.0.0/0"]
+  security_group_id = aws_eks_cluster.student_eks.vpc_config[0].cluster_security_group_id
 }
 
-output "instance_public_ip" {
-  value = aws_instance.student_app.public_ip
+resource "aws_eks_node_group" "student_nodes" {
+  cluster_name    = aws_eks_cluster.student_eks.name
+  node_group_name = "student-nodes"
+  node_role_arn   = data.aws_iam_role.lab_role.arn
+  subnet_ids      = data.aws_subnets.eks_subnets.ids
+  instance_types  = ["t3.medium"]
+
+  scaling_config {
+    desired_size = 2
+    max_size     = 2
+    min_size     = 1
+  }
+
+  depends_on = [aws_eks_cluster.student_eks]
+}
+
+output "eks_cluster_name" {
+  value = aws_eks_cluster.student_eks.name
+}
+
+output "eks_cluster_endpoint" {
+  value = aws_eks_cluster.student_eks.endpoint
 }
