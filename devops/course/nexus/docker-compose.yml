@@ -1,0 +1,21 @@
+name: course-nexus
+services:
+  nexus:
+    image: sonatype/nexus3:latest
+    container_name: course-nexus
+    ports:
+      - '127.0.0.1:8083:8081'
+    environment:
+      INSTALL4J_ADD_VM_PARAMS: '-Xms1g -Xmx1g -XX:MaxDirectMemorySize=1g -Djava.util.prefs.userRoot=/nexus-data/javaprefs'
+    volumes:
+      - nexus_data:/nexus-data
+    networks:
+      sonar:
+        aliases:
+          - course-nexus
+volumes:
+  nexus_data:
+networks:
+  sonar:
+    external: true
+    name: course-sonar_default

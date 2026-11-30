@@ -11,6 +11,8 @@ pipeline {
         PATH = "/opt/jdk17/bin:${env.PATH}"
         SONAR_HOST_URL = 'http://sonarqube:9000'
         SONAR_PROJECT_KEY = 'student-management-course'
+        NEXUS_URL = 'http://course-nexus:8081'
+        NEXUS_REPOSITORY = 'course-maven-snapshots'
     }
     stages {
         stage('Checkout') {
@@ -27,6 +29,7 @@ pipeline {
                     java -version
                     sh ./mvnw -B -ntp -version
                     docker version
+                    curl -fsS "$NEXUS_URL/service/rest/v1/status" >/dev/null
                     curl -fsS "$SONAR_HOST_URL/api/system/status" | grep -q '"status"[[:space:]]*:[[:space:]]*"UP"'
                 '''
             }
@@ -85,12 +88,75 @@ pipeline {
                 archiveArtifacts artifacts: 'target/student-management-0.0.1-SNAPSHOT.jar', fingerprint: true
             }
         }
+        stage('Publish JAR to Nexus') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'course-nexus-credentials', usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASSWORD')]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        sha256sum target/student-management-0.0.1-SNAPSHOT.jar > target/course-jar.sha256
+                        sh ./mvnw -B -ntp -s devops/course/nexus/maven-settings.xml \\
+                          org.apache.maven.plugins:maven-deploy-plugin:3.1.4:deploy-file \\
+                          '-Dfile=target/student-management-0.0.1-SNAPSHOT.jar' \\
+                          '-DpomFile=pom.xml' \\
+                          '-DrepositoryId=course-nexus' \\
+                          "-Durl=$NEXUS_URL/repository/$NEXUS_REPOSITORY/"
+                    '''
+                }
+            }
+        }
+        stage('Docker Build') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'course-dockerhub-credentials', usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_TOKEN')]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        sha256sum -c target/course-jar.sha256
+                        commit=$(git rev-parse HEAD)
+                        short=$(git rev-parse --short=12 HEAD)
+                        image="docker.io/$DOCKERHUB_USER/student-management-course:build-$BUILD_NUMBER-$short"
+                        mkdir -p target/course-image
+                        cp target/student-management-0.0.1-SNAPSHOT.jar target/course-image/app.jar
+                        cp devops/course/docker/Dockerfile target/course-image/Dockerfile
+                        docker build --label "org.opencontainers.image.revision=$commit" \\
+                          --label "org.opencontainers.image.source=https://github.com/WitchYas/student-management" \\
+                          --tag "$image" target/course-image
+                        docker run --rm --entrypoint java "$image" -version
+                        printf '%s\\n' "$image" > target/course-image-reference.txt
+                    '''
+                }
+            }
+        }
+        stage('Docker Hub Push') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'course-dockerhub-credentials', usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_TOKEN')]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        image=$(cat target/course-image-reference.txt)
+                        DOCKER_CONFIG=$(mktemp -d)
+                        export DOCKER_CONFIG
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+                        printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin
+                        if ! docker push "$image" > target/course-docker-push.log 2>&1; then
+                            cat target/course-docker-push.log
+                            exit 1
+                        fi
+                        cat target/course-docker-push.log
+                        digest=$(awk '/digest: sha256:/{for(i=1;i<=NF;i++) if($i ~ /^sha256:/) d=$i} END {print d}' target/course-docker-push.log)
+                        printf '%s\\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+                        printf '%s@%s\\n' "${image%:*}" "$digest" > target/course-image-digest.txt
+                    '''
+                }
+                archiveArtifacts artifacts: 'target/course-image-reference.txt,target/course-image-digest.txt,target/course-jar.sha256,target/course-docker-push.log', fingerprint: true
+            }
+        }
     }
     post {
         always {
             archiveArtifacts artifacts: 'target/site/jacoco/**,target/surefire-reports/**,target/logs/*.log', allowEmptyArchive: true
         }
-        success { echo 'CI PASSED: tests, package and Quality Gate validated.' }
+        success { echo 'CI DELIVERY PASSED: tests, Quality Gate, Nexus and Docker Hub validated.' }
         unsuccessful { echo 'CI did not pass. Inspect the failed stage before delivery.' }
     }
 }
