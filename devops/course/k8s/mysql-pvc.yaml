@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: course-mysql-pvc
+  namespace: course-management
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ''
+  volumeName: course-mysql-local-pv
+  resources:
+    requests:
+      storage: 5Gi
