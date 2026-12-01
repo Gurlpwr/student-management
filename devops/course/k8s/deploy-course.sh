@@ -51,7 +51,12 @@ fi
 kubectl apply -f mysql-pvc.yaml -f mysql-service.yaml -f mysql-deployment.yaml
 kubectl -n "$ns" wait --for=jsonpath='{.status.phase}'=Bound pvc/course-mysql-pvc --timeout=120s
 kubectl -n "$ns" rollout status deployment/course-mysql --timeout=420s || { kubectl -n "$ns" get pods -o wide; kubectl -n "$ns" get events --sort-by=.lastTimestamp; exit 1; }
-kubectl set image --local -f app-deployment.yaml "course-app=$COURSE_IMAGE" -o yaml | kubectl apply -f -
+# Render the deployment with the requested image.
+sed "s|^\([[:space:]]*image:[[:space:]]*\).*|\1$COURSE_IMAGE|" app-deployment.yaml > "$work/app-deployment.yaml"
+
+test -s "$work/app-deployment.yaml"
+
+kubectl apply -f "$work/app-deployment.yaml"
 kubectl apply -f app-service.yaml
 kubectl -n "$ns" rollout status deployment/course-app --timeout=420s || { kubectl -n "$ns" get pods -o wide; kubectl -n "$ns" get events --sort-by=.lastTimestamp; exit 1; }
 kubectl -n "$ns" get deployments,pods,svc,pvc -o wide
