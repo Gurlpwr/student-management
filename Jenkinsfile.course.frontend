@@ -63,5 +63,12 @@ pipeline {
             }
         }
     }
-    post { success { echo 'FRONTEND DELIVERY PASSED: Angular built, published, deployed and API proxy verified.' } unsuccessful { echo 'Inspect the failed frontend stage. Existing backend and Terraform state must be preserved.' } }
+    post {
+        success {
+            echo 'FRONTEND DELIVERY PASSED: Angular built, published, deployed and API proxy verified.'
+        }
+        unsuccessful {
+            echo 'Inspect the failed frontend stage. Existing backend and Terraform state must be preserved.'
+        }
+    }
 }
