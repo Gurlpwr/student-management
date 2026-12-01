@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: course-metrics
+  namespace: course-management
+spec:
+  type: ClusterIP
+  selector:
+    app: course-app
+  ports:
+    - name: metrics
+      port: 9091
+      targetPort: 9091
