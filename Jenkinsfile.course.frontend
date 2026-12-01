@@ -1,0 +1,67 @@
+pipeline {
+    agent any
+    options { skipDefaultCheckout(true); disableConcurrentBuilds(); timeout(time: 35, unit: 'MINUTES'); buildDiscarder(logRotator(numToKeepStr: '10', artifactNumToKeepStr: '5')) }
+    stages {
+        stage('Checkout') { steps { deleteDir(); checkout scm; sh 'git log -1 --oneline' } }
+        stage('Angular build & Docker image') {
+            steps {
+                sh '''
+                    set -eu
+                    mkdir -p target/frontend
+                    sha=$(git rev-parse --short=12 HEAD)
+                    image="docker.io/yasminsbb28123/student-management-course:frontend-build-$BUILD_NUMBER-$sha"
+                    docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -t "$image" frontend/course-management
+                    printf '%s\\n' "$image" > target/frontend/image.txt
+                    docker run --rm --entrypoint sh "$image" -c 'test -s /usr/share/nginx/html/index.html && ls /usr/share/nginx/html/*.js'
+                '''
+            }
+        }
+        stage('Publish frontend image') {
+            steps {
+                withCredentials([usernamePassword(credentialsId:'course-dockerhub-credentials',usernameVariable:'DOCKERHUB_USER',passwordVariable:'DOCKERHUB_TOKEN')]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        image=$(cat target/frontend/image.txt)
+                        [ "$DOCKERHUB_USER" = yasminsbb28123 ]
+                        DOCKER_CONFIG=$(mktemp -d); export DOCKER_CONFIG
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+                        printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin
+                        if ! docker push "$image" > target/frontend/push.log 2>&1; then cat target/frontend/push.log; exit 1; fi
+                        cat target/frontend/push.log
+                        digest=$(awk '/digest: sha256:/{for(i=1;i<=NF;i++) if($i ~ /^sha256:/) d=$i} END {print d}' target/frontend/push.log)
+                        printf '%s\\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+                        printf '%s@%s\\n' "${image%:*}" "$digest" > target/frontend/digest.txt
+                    '''
+                }
+                archiveArtifacts artifacts: 'target/frontend/**', fingerprint: true
+            }
+        }
+        stage('Deployment tooling') {
+            steps {
+                sh '''
+                    set -eu
+                    docker build -t "course-frontend-base:$BUILD_NUMBER" devops/course/cloud
+                    docker build --build-arg "BASE_IMAGE=course-frontend-base:$BUILD_NUMBER" -t "course-frontend-tools:$BUILD_NUMBER" devops/course/frontend
+                '''
+            }
+        }
+        stage('Deploy frontend & verify') {
+            steps {
+                withCredentials([
+                    string(credentialsId:'course-aws-access-key',variable:'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId:'course-aws-secret-key',variable:'AWS_SECRET_ACCESS_KEY'),
+                    string(credentialsId:'course-aws-session-token',variable:'AWS_SESSION_TOKEN')
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        FRONTEND_IMAGE=$(cat target/frontend/digest.txt); export FRONTEND_IMAGE
+                        docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e FRONTEND_IMAGE -v course-eks-terraform-state:/state:ro "course-frontend-tools:$BUILD_NUMBER"
+                    '''
+                }
+            }
+        }
+    }
+    post { success { echo 'FRONTEND DELIVERY PASSED: Angular built, published, deployed and API proxy verified.' } unsuccessful { echo 'Inspect the failed frontend stage. Existing backend and Terraform state must be preserved.' } }
+}
