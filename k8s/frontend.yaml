@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: student-management-frontend
+  labels:
+    app: student-management-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: student-management-frontend
+  template:
+    metadata:
+      labels:
+        app: student-management-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: hajerbgh/student-management-frontend:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: student-management-frontend-service
+spec:
+  type: NodePort
+  selector:
+    app: student-management-frontend
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http
+      nodePort: 30080

@@ -2,6 +2,7 @@ package tn.esprit.studentmanagement.entities;
 
 import jakarta.persistence.*;
 import lombok.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import java.util.List;
 
@@ -21,5 +22,6 @@ public class Department {
     private String head; // chef de département
 
     @OneToMany(mappedBy = "department")
+    @JsonIgnore
     private List<Student> students;
 }

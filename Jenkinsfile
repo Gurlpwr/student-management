@@ -9,6 +9,7 @@ pipeline {
         SONAR_HOST_URL = 'http://sonarqube:9000'
         NEXUS_URL      = 'http://nexus:8081/repository/student-management-snapshots/'
         DOCKER_IMAGE   = 'hajerbgh/student-management'
+        FRONTEND_IMAGE = 'hajerbgh/student-management-frontend'
         AWS_REGION     = 'us-east-1'
         EKS_CLUSTER    = 'student-eks'
     }
@@ -78,6 +79,11 @@ pipeline {
                         docker build -t "$DOCKER_IMAGE:$BUILD_NUMBER" -t "$DOCKER_IMAGE:latest" .
                         docker push "$DOCKER_IMAGE:$BUILD_NUMBER"
                         docker push "$DOCKER_IMAGE:latest"
+                        docker build -f frontend/Dockerfile.frontend \
+                          -t "$FRONTEND_IMAGE:$BUILD_NUMBER" \
+                          -t "$FRONTEND_IMAGE:latest" frontend
+                        docker push "$FRONTEND_IMAGE:$BUILD_NUMBER"
+                        docker push "$FRONTEND_IMAGE:latest"
                     '''
                 }
             }
@@ -96,12 +102,15 @@ pipeline {
 
                         aws sts get-caller-identity
                         aws eks update-kubeconfig --name "$EKS_CLUSTER" --region "$AWS_REGION"
-                        kubectl get nodes
-                        kubectl apply -f k8s/mysql.yaml -f k8s/service.yaml
+                        kubectl get nodes -o wide
+                        kubectl apply -f k8s/mysql.yaml -f k8s/service.yaml -f k8s/frontend.yaml
                         sed "s|image: hajerbgh/student-management:latest|image: $DOCKER_IMAGE:$BUILD_NUMBER|" \
                             k8s/deployment.yaml | kubectl apply -f -
+                        kubectl set image deployment/student-management-frontend \
+                          frontend="$FRONTEND_IMAGE:$BUILD_NUMBER"
                         kubectl rollout status deployment/mysql --timeout=180s
                         kubectl rollout status deployment/student-management --timeout=180s
+                        kubectl rollout status deployment/student-management-frontend --timeout=180s
                         kubectl get pods,services -o wide
                     '''
                 }

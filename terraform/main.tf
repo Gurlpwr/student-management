@@ -50,6 +50,15 @@ resource "aws_security_group_rule" "allow_nodeport_30089" {
   security_group_id = aws_eks_cluster.student_eks.vpc_config[0].cluster_security_group_id
 }
 
+resource "aws_security_group_rule" "allow_frontend_nodeport_30080" {
+  type              = "ingress"
+  from_port         = 30080
+  to_port           = 30080
+  protocol          = "tcp"
+  cidr_blocks       = ["0.0.0.0/0"]
+  security_group_id = aws_eks_cluster.student_eks.vpc_config[0].cluster_security_group_id
+}
+
 resource "aws_eks_node_group" "student_nodes" {
   cluster_name    = aws_eks_cluster.student_eks.name
   node_group_name = "student-nodes"
