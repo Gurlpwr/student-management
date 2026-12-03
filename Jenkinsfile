@@ -45,22 +45,20 @@ pipeline {
                     sh '''
                         set -eu
                         settings=$(mktemp)
-                        trap 'rm -f "$settings"' EXIT
+                        trap "rm -f $settings" EXIT
 
                         xml_escape() {
-                            printf '%s' "$1" |
-                                sed -e 's/&/\&amp;/g' \
-                                    -e 's/</\&lt;/g' \
-                                    -e 's/>/\&gt;/g' \
-                                    -e 's/"/\&quot;/g' \
-                                    -e "s/'/\&apos;/g"
+                            printf "%s" "$1" |
+                                sed -e "s/&/\&amp;/g" \
+                                    -e "s/</\&lt;/g" \
+                                    -e "s/>/\&gt;/g"
                         }
 
                         {
-                            printf '%s\n' '<settings>' '  <servers>' '    <server>' '      <id>nexus-snapshots</id>'
-                            printf '      <username>%s</username>\n' "$(xml_escape "$NEXUS_USER")"
-                            printf '      <password>%s</password>\n' "$(xml_escape "$NEXUS_PASSWORD")"
-                            printf '%s\n' '    </server>' '  </servers>' '</settings>'
+                            printf "%s\n" "<settings>" "  <servers>" "    <server>" "      <id>nexus-snapshots</id>"
+                            printf "      <username>%s</username>\n" "$(xml_escape "$NEXUS_USER")"
+                            printf "      <password>%s</password>\n" "$(xml_escape "$NEXUS_PASSWORD")"
+                            printf "%s\n" "    </server>" "  </servers>" "</settings>"
                         } > "$settings"
 
                         mvn -s "$settings" deploy -DskipTests \
