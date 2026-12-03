@@ -10,7 +10,7 @@ from pathlib import Path
 import sqlite3
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-REPO = 'WitchYas/student-management'
+REPO = 'Gurlpwr/student-management'
 REF = 'refs/heads/feature/course-management'
 PATH = '/github/course'
 JOB = '/job/pipeline-course-management/build'
@@ -46,7 +46,7 @@ def queue_build(auth):
 
 
 def main():
-    secret = getpass.getpass('GitHub webhook secret: ').encode('utf-8')
+    secret = (os.environ.pop('COURSE_WEBHOOK_SECRET', None) or getpass.getpass('GitHub webhook secret: ')).encode('utf-8')
     if len(secret) < 32:
         raise SystemExit('Use a randomly generated secret of at least 32 characters.')
     user = input('Jenkins username [admin]: ').strip() or 'admin'
