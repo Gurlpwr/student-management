@@ -79,15 +79,18 @@ class GradeServiceIntegrationTest {
     void deleteGrade_thenNotFound() {
         GradeResponse created = gradeService.createGrade(request(12.0));
 
-        gradeService.deleteGrade(created.idGrade());
+        Long id = created.idGrade();
+        gradeService.deleteGrade(id);
 
-        assertThatThrownBy(() -> gradeService.getGradeById(created.idGrade()))
+        assertThatThrownBy(() -> gradeService.getGradeById(id))
                 .isInstanceOf(GradeNotFoundException.class);
     }
 
     @Test
     void createGrade_withInvalidScore_throws() {
-        assertThatThrownBy(() -> gradeService.createGrade(request(25.0)))
+        GradeRequest invalid = request(25.0);
+
+        assertThatThrownBy(() -> gradeService.createGrade(invalid))
                 .isInstanceOf(InvalidGradeException.class);
     }
 

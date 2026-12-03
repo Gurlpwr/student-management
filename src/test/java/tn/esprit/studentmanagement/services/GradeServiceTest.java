@@ -126,19 +126,17 @@ class GradeServiceTest {
 
     @Test
     void createGradeRejectsInvalidScoreAndMissingIds() {
-        assertThatThrownBy(() -> gradeService.createGrade(null))
-                .isInstanceOf(InvalidGradeException.class);
-        assertThatThrownBy(() -> gradeService.createGrade(new GradeRequest(null, 10L, 12.0, 20.0, 1.0, ExamType.QUIZ, "S1", null, null)))
-                .isInstanceOf(InvalidGradeException.class);
-        assertThatThrownBy(() -> gradeService.createGrade(new GradeRequest(1L, null, 12.0, 20.0, 1.0, ExamType.QUIZ, "S1", null, null)))
-                .isInstanceOf(InvalidGradeException.class);
-        assertThatThrownBy(() -> gradeService.createGrade(new GradeRequest(1L, 10L, 25.0, 20.0, 1.0, ExamType.QUIZ, "S1", null, null)))
-                .isInstanceOf(InvalidGradeException.class);
-        assertThatThrownBy(() -> gradeService.createGrade(new GradeRequest(1L, 10L, -1.0, 20.0, 1.0, ExamType.QUIZ, "S1", null, null)))
-                .isInstanceOf(InvalidGradeException.class);
-        assertThatThrownBy(() -> gradeService.createGrade(new GradeRequest(1L, 10L, 12.0, 0.0, 1.0, ExamType.QUIZ, "S1", null, null)))
-                .isInstanceOf(InvalidGradeException.class);
-        assertThatThrownBy(() -> gradeService.createGrade(new GradeRequest(1L, 10L, 12.0, 20.0, 0.0, ExamType.QUIZ, "S1", null, null)))
+        assertInvalid(null);
+        assertInvalid(new GradeRequest(null, 10L, 12.0, 20.0, 1.0, ExamType.QUIZ, "S1", null, null));
+        assertInvalid(new GradeRequest(1L, null, 12.0, 20.0, 1.0, ExamType.QUIZ, "S1", null, null));
+        assertInvalid(new GradeRequest(1L, 10L, 25.0, 20.0, 1.0, ExamType.QUIZ, "S1", null, null));
+        assertInvalid(new GradeRequest(1L, 10L, -1.0, 20.0, 1.0, ExamType.QUIZ, "S1", null, null));
+        assertInvalid(new GradeRequest(1L, 10L, 12.0, 0.0, 1.0, ExamType.QUIZ, "S1", null, null));
+        assertInvalid(new GradeRequest(1L, 10L, 12.0, 20.0, 0.0, ExamType.QUIZ, "S1", null, null));
+    }
+
+    private void assertInvalid(GradeRequest request) {
+        assertThatThrownBy(() -> gradeService.createGrade(request))
                 .isInstanceOf(InvalidGradeException.class);
     }
 
