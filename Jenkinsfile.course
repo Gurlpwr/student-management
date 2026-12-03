@@ -158,5 +158,15 @@ pipeline {
         }
         success { echo 'CI DELIVERY PASSED: tests, Quality Gate, Nexus and Docker Hub validated.' }
         unsuccessful { echo 'CI did not pass. Inspect the failed stage before delivery.' }
+        cleanup {
+            catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE', catchInterruptions: false) {
+                withCredentials([string(credentialsId: 'course-email-recipient', variable: 'COURSE_EMAIL_TO')]) {
+                    mail to: env.COURSE_EMAIL_TO,
+                         subject: "[Course CI] ${currentBuild.currentResult} - #${env.BUILD_NUMBER}",
+                         body: "Job: ${env.JOB_NAME}\nResult: ${currentBuild.currentResult}\nBuild: ${env.BUILD_URL}\nCommit: ${env.GIT_COMMIT ?: 'unavailable'}\n"
+                    echo 'Course build email sent.'
+                }
+            }
+        }
     }
 }
