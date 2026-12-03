@@ -1,5 +1,7 @@
 package tn.esprit.studentmanagement.services;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tn.esprit.studentmanagement.dto.CourseExamResultResponse;
@@ -27,6 +29,8 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class GradeService implements IGradeService {
 
+    private static final Logger logger = LogManager.getLogger(GradeService.class);
+
     private static final double DEFAULT_MAX_SCORE = 20.0;
     private static final double DEFAULT_COEFFICIENT = 1.0;
     private static final double PASSING_SCORE_OUT_OF_20 = 10.0;
@@ -51,14 +55,18 @@ public class GradeService implements IGradeService {
     @Override
     @Transactional
     public GradeResponse createGrade(GradeRequest request) {
+        logger.info("Creating grade for studentId={} courseId={}",
+                request != null ? request.studentId() : null, request != null ? request.courseId() : null);
         Grade grade = new Grade();
         applyRequest(grade, request);
         Grade saved = gradeRepository.save(grade);
+        logger.info("Grade created with id={}", saved.getIdGrade());
         return gradeMapper.toResponse(saved);
     }
 
     @Override
     public List<GradeResponse> getAllGrades() {
+        logger.debug("Fetching all grades");
         return gradeRepository.findAll().stream()
                 .map(gradeMapper::toResponse)
                 .toList();
@@ -66,11 +74,13 @@ public class GradeService implements IGradeService {
 
     @Override
     public GradeResponse getGradeById(Long id) {
+        logger.debug("Fetching grade id={}", id);
         return gradeMapper.toResponse(findGrade(id));
     }
 
     @Override
     public List<GradeResponse> getGradesByStudent(Long studentId) {
+        logger.debug("Fetching grades of studentId={}", studentId);
         findStudent(studentId);
         return gradeRepository.findByStudentIdStudent(studentId).stream()
                 .map(gradeMapper::toResponse)
@@ -79,6 +89,7 @@ public class GradeService implements IGradeService {
 
     @Override
     public List<GradeResponse> getGradesByCourse(Long courseId) {
+        logger.debug("Fetching grades of courseId={}", courseId);
         findCourse(courseId);
         return gradeRepository.findByCourseIdCourse(courseId).stream()
                 .map(gradeMapper::toResponse)
@@ -88,21 +99,26 @@ public class GradeService implements IGradeService {
     @Override
     @Transactional
     public GradeResponse updateGrade(Long id, GradeRequest request) {
+        logger.info("Updating grade id={}", id);
         Grade grade = findGrade(id);
         applyRequest(grade, request);
         Grade saved = gradeRepository.save(grade);
+        logger.info("Grade id={} updated", id);
         return gradeMapper.toResponse(saved);
     }
 
     @Override
     @Transactional
     public void deleteGrade(Long id) {
+        logger.info("Deleting grade id={}", id);
         Grade grade = findGrade(id);
         gradeRepository.delete(grade);
+        logger.info("Grade id={} deleted", id);
     }
 
     @Override
     public StudentGpaResponse computeStudentGpa(Long studentId, String semester) {
+        logger.info("Computing GPA for studentId={} semester={}", studentId, semester);
         Student student = findStudent(studentId);
         String trimmedSemester = semester != null && !semester.isBlank() ? semester.strip() : null;
 
@@ -111,6 +127,7 @@ public class GradeService implements IGradeService {
                 : gradeRepository.findByStudentIdStudent(studentId);
 
         if (grades.isEmpty()) {
+            logger.warn("No grades found for studentId={}", studentId);
             return new StudentGpaResponse(
                     student.getIdStudent(),
                     gradeMapper.buildStudentName(student),
@@ -156,6 +173,7 @@ public class GradeService implements IGradeService {
 
         double overallAverage = gradeMapper.roundTwoDecimals(weightedScoreSum / totalWeight);
         double gpa = gradeMapper.roundTwoDecimals(weightedGpaSum / totalWeight);
+        logger.info("GPA computed for studentId={}: average={}/20, gpa={}", studentId, overallAverage, gpa);
 
         return new StudentGpaResponse(
                 student.getIdStudent(),
@@ -205,26 +223,26 @@ public class GradeService implements IGradeService {
 
     private void applyRequest(Grade grade, GradeRequest request) {
         if (request == null) {
-            throw new InvalidGradeException("Grade request must not be null");
+            throw invalid("Grade request must not be null");
         }
         if (request.studentId() == null) {
-            throw new InvalidGradeException("studentId is required");
+            throw invalid("studentId is required");
         }
         if (request.courseId() == null) {
-            throw new InvalidGradeException("courseId is required");
+            throw invalid("courseId is required");
         }
 
         double maxScore = request.maxScore() != null ? request.maxScore() : DEFAULT_MAX_SCORE;
         if (maxScore <= 0) {
-            throw new InvalidGradeException("maxScore must be greater than 0");
+            throw invalid("maxScore must be greater than 0");
         }
         if (request.score() == null || request.score() < 0 || request.score() > maxScore) {
-            throw new InvalidGradeException("score must be between 0 and " + maxScore);
+            throw invalid("score must be between 0 and " + maxScore);
         }
 
         double coefficient = request.coefficient() != null ? request.coefficient() : DEFAULT_COEFFICIENT;
         if (coefficient <= 0) {
-            throw new InvalidGradeException("coefficient must be greater than 0");
+            throw invalid("coefficient must be greater than 0");
         }
 
         Student student = findStudent(request.studentId());
@@ -241,19 +259,33 @@ public class GradeService implements IGradeService {
         grade.setRemarks(request.remarks() != null ? request.remarks().strip() : null);
     }
 
+    private InvalidGradeException invalid(String message) {
+        logger.error("Invalid grade request: {}", message);
+        return new InvalidGradeException(message);
+    }
+
     private Grade findGrade(Long id) {
         return gradeRepository.findById(id)
-                .orElseThrow(() -> new GradeNotFoundException("Grade not found for id: " + id));
+                .orElseThrow(() -> {
+                    logger.error("Grade not found for id={}", id);
+                    return new GradeNotFoundException("Grade not found for id: " + id);
+                });
     }
 
     private Student findStudent(Long studentId) {
         return studentRepository.findById(studentId)
-                .orElseThrow(() -> new GradeNotFoundException("Student not found for id: " + studentId));
+                .orElseThrow(() -> {
+                    logger.error("Student not found for id={}", studentId);
+                    return new GradeNotFoundException("Student not found for id: " + studentId);
+                });
     }
 
     private Course findCourse(Long courseId) {
         return courseRepository.findById(courseId)
-                .orElseThrow(() -> new GradeNotFoundException("Course not found for id: " + courseId));
+                .orElseThrow(() -> {
+                    logger.error("Course not found for id={}", courseId);
+                    return new GradeNotFoundException("Course not found for id: " + courseId);
+                });
     }
 
     private double toGpaPoints(double scoreOutOf20) {
