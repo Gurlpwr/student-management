@@ -41,10 +41,32 @@ pipeline {
 
         stage('Deploy to Nexus') {
             steps {
-                sh """
-                    mvn deploy -DskipTests \
-                      -DaltSnapshotDeploymentRepository=nexus-snapshots::default::${NEXUS_URL}
-                """
+                withCredentials([usernamePassword(credentialsId: 'nexus-credentials', usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASSWORD')]) {
+                    sh '''
+                        set -eu
+                        settings=$(mktemp)
+                        trap 'rm -f "$settings"' EXIT
+
+                        xml_escape() {
+                            printf '%s' "$1" |
+                                sed -e 's/&/\&amp;/g' \
+                                    -e 's/</\&lt;/g' \
+                                    -e 's/>/\&gt;/g' \
+                                    -e 's/"/\&quot;/g' \
+                                    -e "s/'/\&apos;/g"
+                        }
+
+                        {
+                            printf '%s\n' '<settings>' '  <servers>' '    <server>' '      <id>nexus-snapshots</id>'
+                            printf '      <username>%s</username>\n' "$(xml_escape "$NEXUS_USER")"
+                            printf '      <password>%s</password>\n' "$(xml_escape "$NEXUS_PASSWORD")"
+                            printf '%s\n' '    </server>' '  </servers>' '</settings>'
+                        } > "$settings"
+
+                        mvn -s "$settings" deploy -DskipTests \
+                          -DaltDeploymentRepository="nexus-snapshots::$NEXUS_URL"
+                    '''
+                }
             }
         }
 
@@ -92,9 +114,21 @@ pipeline {
     post {
         success {
             echo 'Pipeline DevOps terminé avec succès !'
+            mail to: 'hajerbenghazi2003@gmail.com',
+                 subject: "[Jenkins] ${env.JOB_NAME} #${env.BUILD_NUMBER} - SUCCESS",
+                 body: """Le pipeline ${env.JOB_NAME} #${env.BUILD_NUMBER} s'est terminé avec succès.
+
+Détails du build : ${env.BUILD_URL}
+"""
         }
         failure {
             echo 'Échec du pipeline DevOps.'
+            mail to: 'hajerbenghazi2003@gmail.com',
+                 subject: "[Jenkins] ${env.JOB_NAME} #${env.BUILD_NUMBER} - FAILURE",
+                 body: """Le pipeline ${env.JOB_NAME} #${env.BUILD_NUMBER} a échoué.
+
+Consulte la console pour identifier l'erreur : ${env.BUILD_URL}console
+"""
         }
     }
 }
