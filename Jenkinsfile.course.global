@@ -1,0 +1,333 @@
+def globalCloud(String action) {
+    withCredentials([
+        string(credentialsId: 'course-aws-access-key', variable: 'AWS_ACCESS_KEY_ID'),
+        string(credentialsId: 'course-aws-secret-key', variable: 'AWS_SECRET_ACCESS_KEY'),
+        string(credentialsId: 'course-aws-session-token', variable: 'AWS_SESSION_TOKEN')
+    ]) {
+        withEnv(["COURSE_ACTION=${action}"]) {
+            sh '''
+                set +x
+                set -eu
+                docker run --rm \\
+                  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \\
+                  -e "BUILD_NUMBER=900000$BUILD_NUMBER" \\
+                  -v course-eks-terraform-state:/state \\
+                  "course-global-cloud:$BUILD_NUMBER" "$COURSE_ACTION"
+            '''
+        }
+    }
+}
+
+pipeline {
+    agent any
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timeout(time: 90, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10', artifactNumToKeepStr: '5'))
+    }
+    environment {
+        JAVA_HOME = '/opt/jdk17'
+        PATH = "/opt/jdk17/bin:${env.PATH}"
+        SONAR_HOST_URL = 'http://sonarqube:9000'
+        SONAR_PROJECT_KEY = 'student-management-course'
+        NEXUS_URL = 'http://course-nexus:8081'
+        NEXUS_REPOSITORY = 'course-maven-snapshots'
+    }
+    parameters {
+        booleanParam(name: 'APPLY_INFRA', defaultValue: false, description: 'Default: verify a no-change plan and reuse existing EKS. True: require approval for a non-destructive apply.')
+    }
+    stages {
+        stage('Checkout') {
+            steps {
+                deleteDir()
+                checkout scm
+                script {
+                    env.COURSE_COMMIT = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
+                }
+                sh 'git log -1 --oneline'
+            }
+        }
+        stage('Environment') {
+            steps {
+                sh '''
+                    set -eu
+                    java -version
+                    sh ./mvnw -B -ntp -version
+                    docker version
+                    curl -fsS "$NEXUS_URL/service/rest/v1/status" >/dev/null
+                    curl -fsS "$SONAR_HOST_URL/api/system/status" | grep -q '"status"[[:space:]]*:[[:space:]]*"UP"'
+                '''
+            }
+        }
+        stage('Build, Tests & Coverage') {
+            steps {
+                sh '''
+                    set -eu
+                    sh ./mvnw -B -ntp clean verify
+                    # Standardize the reporting path even if the earlier POM fix was not committed.
+                    if [ ! -s target/site/jacoco/jacoco.xml ]; then
+                        sh ./mvnw -B -ntp jacoco:report
+                        report=$(find target -type f -name jacoco.xml -print -quit)
+                        test -n "$report"
+                        mkdir -p target/site/jacoco
+                        cp -R "$(dirname "$report")/." target/site/jacoco/
+                    fi
+                    test -s target/site/jacoco/jacoco.xml
+                    test -s target/site/jacoco/index.html
+                    test -s target/student-management-0.0.1-SNAPSHOT.jar
+                    test -s target/surefire-reports/TEST-tn.esprit.studentmanagement.services.CourseServiceTest.xml
+                    test -s target/surefire-reports/TEST-tn.esprit.studentmanagement.controllers.CourseControllerTest.xml
+                    test -s target/surefire-reports/TEST-tn.esprit.studentmanagement.services.CourseServiceIntegrationTest.xml
+                    test -s target/surefire-reports/TEST-tn.esprit.studentmanagement.StudentManagementApplicationTests.xml
+                '''
+            }
+            post {
+                always {
+                    junit testResults: 'target/surefire-reports/TEST-*.xml', allowEmptyResults: true
+                }
+            }
+        }
+        stage('SonarQube & Quality Gate') {
+            steps {
+                withCredentials([string(credentialsId: 'course-sonar-token', variable: 'SONAR_TOKEN')]) {
+                    sh '''
+                        set +x
+                        sh ./mvnw -B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:5.2.0.4988:sonar \\
+                          "-Dsonar.host.url=$SONAR_HOST_URL" \\
+                          "-Dsonar.projectKey=$SONAR_PROJECT_KEY" \\
+                          '-Dsonar.projectName=Student Management - Course' \\
+                          '-Dsonar.inclusions=**/entities/Course.java,**/repositories/CourseRepository.java,**/services/ICourseService.java,**/services/CourseService.java,**/controllers/CourseController.java,**/dto/CourseRequest.java,**/dto/CourseResponse.java,**/mappers/CourseMapper.java,**/exceptions/*Course*.java' \\
+                          '-Dsonar.test.inclusions=**/Course*Test.java,**/MySqlTestConfiguration.java,**/StudentManagementApplicationTests.java' \\
+                          '-Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml' \\
+                          '-Dsonar.junit.reportPaths=target/surefire-reports' \\
+                          '-Dsonar.java.source=17' \\
+                          "-Dsonar.java.jdkHome=$JAVA_HOME" \\
+                          '-Dsonar.qualitygate.wait=true' \\
+                          '-Dsonar.qualitygate.timeout=300'
+                    '''
+                }
+            }
+        }
+        stage('Archive validated JAR') {
+            steps {
+                archiveArtifacts artifacts: 'target/student-management-0.0.1-SNAPSHOT.jar', fingerprint: true
+            }
+        }
+        stage('Publish JAR to Nexus') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'course-nexus-credentials', usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASSWORD')]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        sha256sum target/student-management-0.0.1-SNAPSHOT.jar > target/course-jar.sha256
+                        sh ./mvnw -B -ntp -s devops/course/nexus/maven-settings.xml \\
+                          org.apache.maven.plugins:maven-deploy-plugin:3.1.4:deploy-file \\
+                          '-Dfile=target/student-management-0.0.1-SNAPSHOT.jar' \\
+                          '-DpomFile=pom.xml' \\
+                          '-DrepositoryId=course-nexus' \\
+                          "-Durl=$NEXUS_URL/repository/$NEXUS_REPOSITORY/"
+                    '''
+                }
+            }
+        }
+        stage('Backend Docker Build') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'course-dockerhub-credentials', usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_TOKEN')]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        sha256sum -c target/course-jar.sha256
+                        commit=$(git rev-parse HEAD)
+                        short=$(git rev-parse --short=12 HEAD)
+                        image="docker.io/$DOCKERHUB_USER/student-management-course:global-build-$BUILD_NUMBER-$short"
+                        mkdir -p target/course-image
+                        cp target/student-management-0.0.1-SNAPSHOT.jar target/course-image/app.jar
+                        cp devops/course/docker/Dockerfile target/course-image/Dockerfile
+                        docker build --label "org.opencontainers.image.revision=$commit" \\
+                          --label "org.opencontainers.image.source=https://github.com/Gurlpwr/student-management" \\
+                          --tag "$image" target/course-image
+                        docker run --rm --entrypoint java "$image" -version
+                        printf '%s\\n' "$image" > target/course-image-reference.txt
+                    '''
+                }
+            }
+        }
+        stage('Backend Docker Hub Push') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'course-dockerhub-credentials', usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_TOKEN')]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        image=$(cat target/course-image-reference.txt)
+                        DOCKER_CONFIG=$(mktemp -d)
+                        export DOCKER_CONFIG
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+                        printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin
+                        if ! docker push "$image" > target/course-docker-push.log 2>&1; then
+                            cat target/course-docker-push.log
+                            exit 1
+                        fi
+                        cat target/course-docker-push.log
+                        digest=$(awk '/digest: sha256:/{for(i=1;i<=NF;i++) if($i ~ /^sha256:/) d=$i} END {print d}' target/course-docker-push.log)
+                        printf '%s\\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+                        printf '%s@%s\\n' "${image%:*}" "$digest" > target/course-image-digest.txt
+                    '''
+                }
+                archiveArtifacts artifacts: 'target/course-image-reference.txt,target/course-image-digest.txt,target/course-jar.sha256,target/course-docker-push.log', fingerprint: true
+            }
+        }
+        stage('Angular build & Docker image') {
+            steps {
+                sh '''
+                    set -eu
+                    mkdir -p target/frontend
+                    sha=$(git rev-parse --short=12 HEAD)
+                    image="docker.io/yasminsbb28123/student-management-course:global-frontend-build-$BUILD_NUMBER-$sha"
+                    docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -t "$image" frontend/course-management
+                    printf '%s\\n' "$image" > target/frontend/image.txt
+                    docker run --rm --entrypoint sh "$image" -c 'test -s /usr/share/nginx/html/index.html && ls /usr/share/nginx/html/*.js'
+                '''
+            }
+        }
+        stage('Publish frontend image') {
+            steps {
+                withCredentials([usernamePassword(credentialsId:'course-dockerhub-credentials',usernameVariable:'DOCKERHUB_USER',passwordVariable:'DOCKERHUB_TOKEN')]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        image=$(cat target/frontend/image.txt)
+                        [ "$DOCKERHUB_USER" = yasminsbb28123 ]
+                        DOCKER_CONFIG=$(mktemp -d); export DOCKER_CONFIG
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+                        printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin
+                        if ! docker push "$image" > target/frontend/push.log 2>&1; then cat target/frontend/push.log; exit 1; fi
+                        cat target/frontend/push.log
+                        digest=$(awk '/digest: sha256:/{for(i=1;i<=NF;i++) if($i ~ /^sha256:/) d=$i} END {print d}' target/frontend/push.log)
+                        printf '%s\\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+                        printf '%s@%s\\n' "${image%:*}" "$digest" > target/frontend/digest.txt
+                    '''
+                }
+                archiveArtifacts artifacts: 'target/frontend/**', fingerprint: true
+            }
+        }
+        stage('Cloud & deployment tooling') {
+            steps {
+                sh '''
+                    set -eu
+                    docker volume inspect course-eks-terraform-state >/dev/null
+                    docker build -t "course-global-base:$BUILD_NUMBER" devops/course/cloud
+                    docker build --build-arg "BASE_IMAGE=course-global-base:$BUILD_NUMBER" -t "course-global-cloud:$BUILD_NUMBER" devops/course/global
+                    docker build --build-arg "BASE_IMAGE=course-global-base:$BUILD_NUMBER" -t "course-global-deploy:$BUILD_NUMBER" devops/course/k8s
+                    docker build --build-arg "BASE_IMAGE=course-global-base:$BUILD_NUMBER" -t "course-global-frontend:$BUILD_NUMBER" devops/course/frontend
+                    docker build --build-arg "BASE_IMAGE=course-global-base:$BUILD_NUMBER" -t "course-global-monitor:$BUILD_NUMBER" devops/course/monitoring
+                '''
+            }
+        }
+        stage('AWS & Terraform plan') {
+            steps {
+                script {
+                    globalCloud('plan')
+                }
+            }
+        }
+        stage('Terraform apply or reuse') {
+            steps {
+                script {
+                    if (params.APPLY_INFRA) {
+                        timeout(time: 10, unit: 'MINUTES') {
+                            input message: 'Apply reviewed non-destructive Terraform plan? Confirm lab budget and external database backup.', ok: 'Approve apply'
+                        }
+                        globalCloud('apply')
+                    } else {
+                        globalCloud('reuse')
+                    }
+                }
+            }
+        }
+        stage('EKS worker & storage preflight') {
+            steps {
+                script {
+                    globalCloud('preflight')
+                }
+            }
+        }
+        stage('MySQL & Spring Boot deployment') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'course-aws-access-key', variable: 'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId: 'course-aws-secret-key', variable: 'AWS_SECRET_ACCESS_KEY'),
+                    string(credentialsId: 'course-aws-session-token', variable: 'AWS_SESSION_TOKEN'),
+                    usernamePassword(credentialsId: 'course-dockerhub-pull', usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_TOKEN')
+                ]) {
+                        sh '''
+                            set +x
+                            set -eu
+                            COURSE_IMAGE=$(cat target/course-image-digest.txt)
+                            export COURSE_IMAGE
+                            docker run --rm \\
+                              -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \\
+                              -e DOCKERHUB_USER -e DOCKERHUB_TOKEN -e COURSE_IMAGE \\
+                              -v course-eks-terraform-state:/state:ro \\
+                              "course-global-deploy:$BUILD_NUMBER"
+                        '''
+                }
+            }
+        }
+        stage('Angular deployment & API verification') {
+            steps {
+                withCredentials([
+                    string(credentialsId:'course-aws-access-key',variable:'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId:'course-aws-secret-key',variable:'AWS_SECRET_ACCESS_KEY'),
+                    string(credentialsId:'course-aws-session-token',variable:'AWS_SESSION_TOKEN')
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        FRONTEND_IMAGE=$(cat target/frontend/digest.txt); export FRONTEND_IMAGE
+                        docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e FRONTEND_IMAGE -v course-eks-terraform-state:/state:ro "course-global-frontend:$BUILD_NUMBER"
+                    '''
+                }
+            }
+        }
+        stage('Prometheus & Grafana deployment and verification') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'course-aws-access-key', variable: 'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId: 'course-aws-secret-key', variable: 'AWS_SECRET_ACCESS_KEY'),
+                    string(credentialsId: 'course-aws-session-token', variable: 'AWS_SESSION_TOKEN')
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        docker run --rm \\
+                          -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \\
+                          -v course-eks-terraform-state:/state:ro \\
+                          "course-global-monitor:$BUILD_NUMBER"
+                    '''
+                }
+            }
+        }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: 'target/site/jacoco/**,target/surefire-reports/**,target/logs/*.log', allowEmptyArchive: true
+        }
+        success {
+            echo 'GLOBAL DELIVERY PASSED: CI, images, Terraform, EKS, backend, frontend and monitoring verified.'
+        }
+        unsuccessful {
+            echo 'Global delivery did not pass. Inspect failed stage. Preserve Terraform state and database backups.'
+        }
+        cleanup {
+            catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE', catchInterruptions: false) {
+                withCredentials([string(credentialsId: 'course-email-recipient', variable: 'COURSE_EMAIL_TO')]) {
+                    mail to: env.COURSE_EMAIL_TO,
+                         subject: "[Course GLOBAL] ${currentBuild.currentResult} - #${env.BUILD_NUMBER}",
+                         body: "Job: ${env.JOB_NAME}\nResult: ${currentBuild.currentResult}\nBuild: ${env.BUILD_URL}\nCommit: ${env.COURSE_COMMIT ?: 'unavailable'}\n"
+                    echo 'Global build email sent.'
+                }
+            }
+        }
+    }
+}
