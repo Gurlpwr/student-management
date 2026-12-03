@@ -171,8 +171,9 @@ public class GradeService implements IGradeService {
             totalWeight += weight;
         }
 
-        double overallAverage = gradeMapper.roundTwoDecimals(weightedScoreSum / totalWeight);
-        double gpa = gradeMapper.roundTwoDecimals(weightedGpaSum / totalWeight);
+        double divisor = Math.max(totalWeight, 1);
+        double overallAverage = gradeMapper.roundTwoDecimals(weightedScoreSum / divisor);
+        double gpa = gradeMapper.roundTwoDecimals(weightedGpaSum / divisor);
         logger.info("GPA computed for studentId={}: average={}/20, gpa={}", studentId, overallAverage, gpa);
 
         return new StudentGpaResponse(
