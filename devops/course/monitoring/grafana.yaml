@@ -81,7 +81,7 @@ spec:
             - {name: dashboards, mountPath: /var/lib/grafana/dashboards, readOnly: true}
       volumes:
         - name: data
-          emptyDir: {sizeLimit: 256Mi}
+          emptyDir: {sizeLimit: 1Gi}
         - name: provisioning
           configMap:
             name: course-grafana-provisioning
