@@ -108,7 +108,8 @@ pipeline {
                             exit 0
                         fi
                         kubectl get nodes -o wide
-                        kubectl apply -f k8s/mysql.yaml -f k8s/service.yaml -f k8s/frontend.yaml
+                        kubectl apply -f k8s/mysql.yaml -f k8s/service.yaml \
+                          -f k8s/frontend-nginx-config.yaml -f k8s/frontend.yaml
                         sed "s|image: hajerbgh/student-management:latest|image: $DOCKER_IMAGE:$BUILD_NUMBER|" \
                             k8s/deployment.yaml | kubectl apply -f -
                         kubectl set image deployment/student-management-frontend \
