@@ -17,7 +17,7 @@ pipeline {
     stages {
         stage('Checkout Git') {
             steps {
-                git branch: 'departement', url: 'https://github.com/WitchYas/student-management.git'
+                git branch: 'departement', url: 'https://github.com/Gurlpwr/student-management.git'
             }
         }
 
@@ -30,12 +30,12 @@ pipeline {
         stage('SonarQube Analysis') {
             steps {
                 withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
-                    sh """
+                    sh '''
                         mvn sonar:sonar \
                           -Dsonar.projectKey=student-management \
-                          -Dsonar.host.url=${SONAR_HOST_URL} \
-                          -Dsonar.token=${SONAR_TOKEN}
-                    """
+                          -Dsonar.host.url="$SONAR_HOST_URL" \
+                          -Dsonar.token="$SONAR_TOKEN"
+                    '''
                 }
             }
         }
