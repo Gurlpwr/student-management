@@ -89,7 +89,7 @@ pipeline {
             }
         }
 
-        stage('Deploy to EKS') {
+        stage('Deploy to EKS (requires Ready nodes)') {
             steps {
                 withCredentials([file(credentialsId: 'aws-credentials', variable: 'AWS_CREDENTIALS_FILE')]) {
                     sh '''
@@ -102,6 +102,11 @@ pipeline {
 
                         aws sts get-caller-identity
                         aws eks update-kubeconfig --name "$EKS_CLUSTER" --region "$AWS_REGION"
+                        ready_nodes=$(kubectl get nodes -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="Ready")]}{.status}{"\n"}{end}{end}' | awk '$0 == "True" { count++ } END { print count+0 }')
+                        if [ "$ready_nodes" -eq 0 ]; then
+                            echo "EKS deployment skipped: cluster has no registered nodes. Build, tests, analysis, and image publishing completed."
+                            exit 0
+                        fi
                         kubectl get nodes -o wide
                         kubectl apply -f k8s/mysql.yaml -f k8s/service.yaml -f k8s/frontend.yaml
                         sed "s|image: hajerbgh/student-management:latest|image: $DOCKER_IMAGE:$BUILD_NUMBER|" \
