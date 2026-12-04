@@ -1,10 +1,11 @@
-# Windows PowerShell 5.1+. Run after local services are ready and Learner Lab is active.
+﻿# Windows PowerShell 5.1+. Run after local services are ready and Learner Lab is active.
 # Do not run while any Jenkins course job, Terraform action, or DB recovery is active.
 [CmdletBinding()]
 param(
     [ValidateRange(30,900)][int]$RegistrationWaitSeconds = 300,
     [ValidateRange(60,1800)][int]$AfterRebootWaitSeconds = 600,
-    [switch]$NoReboot
+    [switch]$NoReboot,
+    [switch]$ApplyGrafanaManifest
 )
 $ErrorActionPreference = 'Stop'
 $region = 'us-east-1'
@@ -141,6 +142,14 @@ try {
     Write-Host 'Checking/restoring MySQL storage using the existing recovery script...' -ForegroundColor Cyan
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $recovery -Mode Recover
     if ($LASTEXITCODE -ne 0) { throw 'Database recovery failed. Inspect recovery logs; never retry with InitializeEmpty.' }
+    if ($ApplyGrafanaManifest) {
+        $manifest = Join-Path $root 'devops\course\monitoring\grafana.yaml'
+        if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { throw 'Corrected Grafana manifest missing.' }
+        # Apply only the checked-in Course Grafana resources, before waiting on Grafana.
+        Write-Host 'Applying corrected Grafana manifest...' -ForegroundColor Cyan
+        Invoke-Kube apply --dry-run=server -f $manifest | Out-Host
+        Invoke-Kube apply -f $manifest | Out-Host
+    }
     foreach ($name in @('course-mysql','course-app','course-frontend','course-prometheus','course-grafana')) {
         # Rollout waits can exceed a generic 30s request timeout; use the rollout-specific timeout.
         & kubectl --context $context -n $ns rollout status "deployment/$name" --timeout=420s

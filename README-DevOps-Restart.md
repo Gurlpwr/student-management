@@ -4,15 +4,37 @@ Windows PowerShell | Docker Desktop (Linux containers) | Branch: `feature/course
 
 Use this guide after restarting your computer **or starting a new AWS Academy Learner Lab session**. You do not need to reinstall services, recreate Jenkins jobs or provision EKS again for a normal restart.
 
-## Quick daily checklist
+## Quick start — one command after a PC restart
 
-1. Open Docker Desktop; run sections 1–3 to start/verify local services (skip startup if they are already ready).
-2. For cloud work, start Learner Lab and run the single startup script in section 5. Copy fresh credentials only when prompted.
-3. Proceed only after `SESSION READY`. Check expected Course records and take a fresh backup (section 6).
-4. Run `pipeline-course-global` with `APPLY_INFRA=false` only when a new delivery is needed. A session restart alone does not require a rebuild.
-5. Before ending the lab, finish builds, pause the webhook and run Backup mode again. Do not remove Docker volumes or Terraform state.
+Open AWS Academy and start Learner Lab before the cloud step. Make sure no course build or recovery is active, and stop the webhook receiver if it is running. Run in Windows PowerShell:
 
-Local CI alone needs only sections 1–4 and optionally the webhook. It does not require AWS.
+```powershell
+cd C:\Users\yasmi\Desktop\student-management
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Restart-CourseDevOps.ps1
+```
+
+The script attempts to start Docker Desktop (standard installation path), waits for the Linux engine, starts SonarQube, Jenkins and Nexus in order, verifies local connectivity, prompts for fresh AWS CLI credentials, invokes the existing session recovery, applies the corrected Grafana manifest before checking all five deployments, and opens four separate port-forward terminals. It checks the HTTP endpoints and prints their URLs. Keep the terminals open. Wait for `RESTART COMPLETE`. Copy AWS credentials **only when prompted**. No Jenkins build starts automatically.
+
+Optional modes (choose one):
+
+```powershell
+# Start only the local CI services, without AWS.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Restart-CourseDevOps.ps1 -LocalOnly
+# After a deployment replaces pods, close old forward windows and reopen all four.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Restart-CourseDevOps.ps1 -PortsOnly
+# Start everything except the four forwards.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Restart-CourseDevOps.ps1 -NoPortForwards
+# Full startup plus browser tabs (optional).
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Restart-CourseDevOps.ps1 -OpenBrowser
+# Full startup without automatic EC2 reboot.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Restart-CourseDevOps.ps1 -NoReboot
+```
+
+`-PortsOnly` assumes the AWS session and workloads are already ready. It does not refresh credentials. All forwards bind to 127.0.0.1, target a Ready pod selected from the actual deployment labels, and refuse to take over occupied local ports. If a pod changes, close the old four forwarding terminals and run `-PortsOnly` again. If a check fails, inspect the error and follow the manual fallback below.
+
+After startup, verify your Course records and take a new backup before running Jenkins. Do not rerun a pipeline just to restart the environment. The GitHub webhook is optional and has a separate startup procedure (section 7), because it needs private credentials and may launch builds. Before ending Learner Lab, back up MySQL and finish builds.
+
+## Manual fallback and troubleshooting
 
 ## 1. Start Docker Desktop
 
@@ -128,7 +150,7 @@ Before running: ensure Jenkins is ready, start Learner Lab, finish all course bu
 
 ```powershell
 cd C:\Users\yasmi\Desktop\student-management
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\devops\course\cloud\start-course-session.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\devops\course\cloud\start-course-session.ps1 -ApplyGrafanaManifest
 ```
 
 After the prompt appears, open **AWS Details > AWS CLI > Show**, copy the entire fresh block (all three credential values from the same session), and press Enter in PowerShell. Do not copy another command in between. The existing refresh script checks the account, updates `%USERPROFILE%\.aws\credentials` and the three existing Jenkins Secret text IDs, and uses its Windows DPAPI-protected Jenkins API token cache. If it asks for a token, supply the existing Jenkins API token privately, not the AWS session token. The wrapper clears conflicting AWS environment overrides **inside its own process** and uses the default profile. If your calling PowerShell has stale environment variables, clear them in that shell before running manual AWS/kubectl commands (see troubleshooting).
@@ -143,6 +165,7 @@ After the prompt appears, open **AWS Details > AWS CLI > Show**, copy the entire
 | Conditional reboot | Only if no Kubernetes nodes are registered after the wait: find the current EKS-managed ASG member dynamically, require exactly one InService/Healthy instance and EC2 running with both status checks OK, recheck membership and registration, and request **one** reboot. |
 | After reboot | Wait up to 600 seconds (plus API-call time). If still not Ready, stop for diagnosis. If any nodes were already registered but NotReady, stop rather than reboot automatically. |
 | Storage | Verify the Ready worker providerID against the managed ASG instance, then invoke existing Recover mode. It verifies the old PV affinity and restores the latest checksum-verified backup if the old worker no longer exists and the hostname changed. |
+| Grafana | With `-ApplyGrafanaManifest`, server-side dry run and apply the repository Grafana manifest after database recovery, before waiting for all deployments. The bundled corrected manifest includes 1Gi emptyDir, disabled optional plugin preinstallation and a startup probe. |
 | Application | Wait for all five deployments, check MySQL PVC Bound and PV affinity, and display final status. |
 
 Expected final message:
@@ -154,12 +177,23 @@ SESSION READY: credentials refreshed, worker Ready, storage Bound, all five depl
 No Jenkins build, Terraform apply/destroy, node-group recreation or `-InitializeEmpty` is triggered. A healthy, unchanged worker follows the no-reboot/no-storage-change path. An interrupted storage recovery marker causes an early stop. Automatic reboot can be disabled:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\devops\course\cloud\start-course-session.ps1 -NoReboot
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\devops\course\cloud\start-course-session.ps1 -NoReboot -ApplyGrafanaManifest
 ```
 
 The two wait durations are configurable via `-RegistrationWaitSeconds` and `-AfterRebootWaitSeconds`. If any check fails, do not start the global pipeline.
 
 ## 6. Check records, back up, and run the global pipeline
+
+Check Grafana before a final rehearsal:
+
+```powershell
+kubectl -n course-management get deployment course-grafana
+kubectl -n course-management exec deployment/course-grafana -- du -sh /var/lib/grafana
+kubectl -n course-management get events --sort-by=.lastTimestamp | Select-Object -Last 20
+```
+
+Observe Grafana for at least 5–10 minutes and inspect whether new evictions occur. Old events and terminal pods are historical evidence, not proof of a new eviction. Commit the corrected manifest and restart scripts before running a new global build, otherwise Jenkins may deploy an older revision. Global Build #3 failed on an EKS DNS lookup during Angular verification; network retry hardening is not part of this restart package. Validate the correction before Build #4.
+
 
 Use a separate PowerShell window for the port-forward (leave it running):
 
@@ -218,6 +252,9 @@ Enter the existing values when prompted. Do not use `--setup` routinely; it gene
 | Jenkins startup fails at SonarQube status check | Run section 2; wait until SonarQube returns `UP`. |
 | Jenkins/Nexus unavailable | Inspect containers and logs. |
 | Jenkins uses an old Jenkinsfile | Check branch `*/feature/course-management`, script path, remote commit and disable Lightweight checkout. |
+| AWS `voc-cancel-cred` explicit deny | Check lab status and budget, renew the lab session and copy fresh credentials. If denied with fresh credentials, contact the instructor. |
+| Grafana `Evicted`: emptyDir data exceeds 256Mi | Use the bundled corrected manifest, commit it to the course branch so Jenkins cannot revert it, and observe stability. |
+| Global pipeline DNS error resolving EKS endpoint | Check host and Docker DNS; do not hardcode endpoint IPs. Bounded retries in deployment tooling remain pending. |
 | AWS `ExpiredToken`, `InvalidClientTokenId` | Start/renew Learner Lab and rerun the complete startup script; all three secrets must come from the same session. |
 | Jenkins API token rejected | Use the existing refresh script with `-ResetJenkinsToken` after copying fresh AWS credentials; then rerun startup. |
 | Zero Kubernetes nodes | Startup waits, then tries one conditional reboot only if ASG membership and EC2 checks match. If it stops, inspect node group/ASG and EC2 status. |
@@ -275,7 +312,7 @@ Never use `docker compose down -v` or `docker volume prune` for routine restart.
 
 ## 10. Scope, known limitations and references
 
-The prior startup block is preserved from the original README. Credential refresh, conditional reboot (manually), SQL restore and global Build #2 were observed in the project's logs. The new wrapper combines those operations and adds guarded reboot logic; it has not been executed on Windows or against the live lab. This is an operational workaround, not a fix for the underlying kubelet registration issue. AWS scaling history confirmed worker replacements after stopped/terminated instance health checks; the original stop initiator and precise kubelet registration failure are not established. The existing local PV depends on node hostname; same-hostname replacement is not reliably detected and requires manual investigation. Restored records and backups should be checked, and the backup only covers the state at its creation. No new IAM permissions, services or persistent cloud storage are provisioned. If EKS or the entire lab account is removed, this script stops; infrastructure reconstruction is a separate task.
+The prior startup block is preserved from the original README. Credential refresh, conditional reboot (manually), SQL restore and global Build #2 were observed in the project's logs. The previous session wrapper was reported completed, and Grafana subsequently became accessible. The updated session wrapper and new full restart launcher have not been executed on Windows or against the live lab. The corrected Grafana storage limit and startup probe still require sustained runtime validation. The launcher does not fix intermittent Docker DNS or enable automatic full-pipeline webhook triggering. This is an operational workaround, not a fix for the underlying kubelet registration issue. AWS scaling history confirmed worker replacements after stopped/terminated instance health checks; the original stop initiator and precise kubelet registration failure are not established. The existing local PV depends on node hostname; same-hostname replacement is not reliably detected and requires manual investigation. Restored records and backups should be checked, and the backup only covers the state at its creation. No new IAM permissions, services or persistent cloud storage are provisioned. If EKS or the entire lab account is removed, this script stops; infrastructure reconstruction is a separate task.
 
 - [AWS CLI environment variables and precedence](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-envvars.html)
 - [AWS temporary security credentials](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp_use-resources.html)
@@ -286,4 +323,7 @@ The prior startup block is preserved from the original README. Credential refres
 - [Kubernetes rollout status](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_status/)
 - [Docker persistent volumes](https://docs.docker.com/engine/storage/volumes/)
 - [Jenkins credential management](https://www.jenkins.io/doc/book/using/using-credentials/)
+- [Grafana configuration](https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/)
+- [Kubernetes port forwarding](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_port-forward/)
+- [Kubernetes probes](https://kubernetes.io/docs/concepts/workloads/pods/probes/)
 - [Amazon EKS pricing](https://aws.amazon.com/eks/pricing/)
