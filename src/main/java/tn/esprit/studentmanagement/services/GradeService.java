@@ -128,18 +128,7 @@ public class GradeService implements IGradeService {
 
         if (grades.isEmpty()) {
             logger.warn("No grades found for studentId={}", studentId);
-            return new StudentGpaResponse(
-                    student.getIdStudent(),
-                    gradeMapper.buildStudentName(student),
-                    trimmedSemester != null ? trimmedSemester : "ALL",
-                    0,
-                    0,
-                    0,
-                    0.0,
-                    0.0,
-                    "NO_GRADES",
-                    List.of()
-            );
+            return emptyGpaResponse(student, trimmedSemester);
         }
 
         Map<Long, List<Grade>> byCourse = grades.stream()
@@ -171,9 +160,12 @@ public class GradeService implements IGradeService {
             totalWeight += weight;
         }
 
-        double divisor = Math.max(totalWeight, 1);
-        double overallAverage = gradeMapper.roundTwoDecimals(weightedScoreSum / divisor);
-        double gpa = gradeMapper.roundTwoDecimals(weightedGpaSum / divisor);
+        if (totalWeight <= 0) {
+            return emptyGpaResponse(student, trimmedSemester);
+        }
+
+        double overallAverage = gradeMapper.roundTwoDecimals(weightedScoreSum / totalWeight);
+        double gpa = gradeMapper.roundTwoDecimals(weightedGpaSum / totalWeight);
         logger.info("GPA computed for studentId={}: average={}/20, gpa={}", studentId, overallAverage, gpa);
 
         return new StudentGpaResponse(
@@ -187,6 +179,21 @@ public class GradeService implements IGradeService {
                 gpa,
                 resolveStanding(overallAverage),
                 courseResults
+        );
+    }
+
+    private StudentGpaResponse emptyGpaResponse(Student student, String semester) {
+        return new StudentGpaResponse(
+                student.getIdStudent(),
+                gradeMapper.buildStudentName(student),
+                semester != null ? semester : "ALL",
+                0,
+                0,
+                0,
+                0.0,
+                0.0,
+                "NO_GRADES",
+                List.of()
         );
     }
 
