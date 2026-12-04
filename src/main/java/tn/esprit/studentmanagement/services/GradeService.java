@@ -146,7 +146,6 @@ public class GradeService implements IGradeService {
         int totalCreditsEarned = 0;
         double weightedScoreSum = 0.0;
         double weightedGpaSum = 0.0;
-        int totalWeight = 0;
 
         for (CourseExamResultResponse courseResult : courseResults) {
             int credit = courseResult.credit();
@@ -157,12 +156,11 @@ public class GradeService implements IGradeService {
             }
             weightedScoreSum += courseResult.weightedAverageOutOf20() * weight;
             weightedGpaSum += courseResult.gpaPoints() * weight;
-            totalWeight += weight;
         }
 
-        if (totalWeight <= 0) {
-            return emptyGpaResponse(student, trimmedSemester);
-        }
+        int totalWeight = courseResults.stream()
+                .mapToInt(c -> c.credit() > 0 ? c.credit() : 1)
+                .sum();
 
         double overallAverage = gradeMapper.roundTwoDecimals(weightedScoreSum / totalWeight);
         double gpa = gradeMapper.roundTwoDecimals(weightedGpaSum / totalWeight);
