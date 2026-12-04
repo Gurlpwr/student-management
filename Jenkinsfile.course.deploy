@@ -1,0 +1,52 @@
+pipeline {
+    agent any
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timeout(time: 35, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+    parameters {
+        string(name: 'IMAGE', defaultValue: 'docker.io/yasminsbb28123/student-management-course:build-6-23fac896e85a', description: 'Published course image (versioned tag or digest).')
+    }
+    stages {
+        stage('Checkout') {
+            steps { deleteDir(); checkout scm }
+        }
+        stage('Deployment tooling') {
+            steps {
+                sh '''
+                    set -eu
+                    docker build -t "course-deploy-base:$BUILD_NUMBER" devops/course/cloud
+                    docker build --build-arg "BASE_IMAGE=course-deploy-base:$BUILD_NUMBER" -t "course-deploy-tools:$BUILD_NUMBER" devops/course/k8s
+                '''
+            }
+        }
+        stage('Deploy to EKS & verify') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'course-aws-access-key', variable: 'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId: 'course-aws-secret-key', variable: 'AWS_SECRET_ACCESS_KEY'),
+                    string(credentialsId: 'course-aws-session-token', variable: 'AWS_SESSION_TOKEN'),
+                    usernamePassword(credentialsId: 'course-dockerhub-pull', usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_TOKEN')
+                ]) {
+                    withEnv(["COURSE_IMAGE=${params.IMAGE}"]) {
+                        sh '''
+                            set +x
+                            set -eu
+                            docker run --rm \\
+                              -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \\
+                              -e DOCKERHUB_USER -e DOCKERHUB_TOKEN -e COURSE_IMAGE \\
+                              -v course-eks-terraform-state:/state:ro \\
+                              "course-deploy-tools:$BUILD_NUMBER"
+                        '''
+                    }
+                }
+            }
+        }
+    }
+    post {
+        success { echo 'CD PASSED: course application deployed and endpoint reachable.' }
+        unsuccessful { echo 'Inspect deployment events before retrying. Do not destroy Terraform state.' }
+    }
+}

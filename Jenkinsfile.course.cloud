@@ -1,0 +1,71 @@
+def cloudRun(String action) {
+    withCredentials([
+        string(credentialsId: 'course-aws-access-key', variable: 'AWS_ACCESS_KEY_ID'),
+        string(credentialsId: 'course-aws-secret-key', variable: 'AWS_SECRET_ACCESS_KEY'),
+        string(credentialsId: 'course-aws-session-token', variable: 'AWS_SESSION_TOKEN')
+    ]) {
+        withEnv(["COURSE_ACTION=${action}"]) {
+            sh '''
+                set +x
+                set -eu
+                docker run --rm \\
+                  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \\
+                  -e BUILD_NUMBER \\
+                  -v course-eks-terraform-state:/state \\
+                  "course-cloud-tools:$BUILD_NUMBER" "$COURSE_ACTION"
+            '''
+        }
+    }
+}
+
+pipeline {
+    agent any
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timeout(time: 90, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+    parameters {
+        choice(name: 'ACTION', choices: ['PLAN', 'APPLY', 'DESTROY'], description: 'PLAN is read-only. APPLY/DESTROY require explicit approval.')
+    }
+    stages {
+        stage('Checkout') {
+            steps {
+                deleteDir()
+                checkout scm
+            }
+        }
+        stage('Cloud tooling') {
+            steps {
+                sh 'docker build -t "course-cloud-tools:$BUILD_NUMBER" devops/course/cloud'
+            }
+        }
+        stage('AWS preflight & Terraform plan') {
+            steps {
+                script {
+                    cloudRun(params.ACTION == 'DESTROY' ? 'destroy-plan' : 'plan')
+                }
+            }
+        }
+        stage('Approval') {
+            when { expression { params.ACTION != 'PLAN' } }
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    input message: "Approve ${params.ACTION} of course-eks? Review the plan and lab budget first. DESTROY requires Kubernetes workloads and cloud load balancers to be cleaned up first.", ok: 'Approve'
+                }
+            }
+        }
+        stage('Execute approved plan') {
+            when { expression { params.ACTION != 'PLAN' } }
+            steps {
+                script { cloudRun('apply') }
+            }
+        }
+    }
+    post {
+        always {
+            echo 'Terraform state is retained in Docker volume course-eks-terraform-state. Never delete it while resources exist.'
+        }
+    }
+}

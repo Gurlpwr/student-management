@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: course-config
+  namespace: course-management
+data:
+  SPRING_DATASOURCE_URL: 'jdbc:mysql://course-mysql:3306/studentdb_course?sslMode=REQUIRED'
+  SPRING_DATASOURCE_USERNAME: course_user
+  SPRING_JPA_HIBERNATE_DDL_AUTO: update
+  SPRING_JPA_SHOW_SQL: 'false'
+  SERVER_PORT: '8089'
+  SERVER_SERVLET_CONTEXT_PATH: /student
+  JAVA_TOOL_OPTIONS: '-XX:MaxRAMPercentage=60.0'

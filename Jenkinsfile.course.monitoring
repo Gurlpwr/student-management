@@ -1,0 +1,52 @@
+pipeline {
+    agent any
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+    stages {
+        stage('Checkout') {
+            steps {
+                deleteDir()
+                checkout scm
+            }
+        }
+        stage('Monitoring tooling') {
+            steps {
+                sh '''
+                    set -eu
+                    docker build -t "course-monitor-base:$BUILD_NUMBER" devops/course/cloud
+                    docker build --build-arg "BASE_IMAGE=course-monitor-base:$BUILD_NUMBER" -t "course-monitor-tools:$BUILD_NUMBER" devops/course/monitoring
+                '''
+            }
+        }
+        stage('Deploy monitoring & verify') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'course-aws-access-key', variable: 'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId: 'course-aws-secret-key', variable: 'AWS_SECRET_ACCESS_KEY'),
+                    string(credentialsId: 'course-aws-session-token', variable: 'AWS_SESSION_TOKEN')
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        docker run --rm \\
+                          -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \\
+                          -v course-eks-terraform-state:/state:ro \\
+                          "course-monitor-tools:$BUILD_NUMBER"
+                    '''
+                }
+            }
+        }
+    }
+    post {
+        success {
+            echo 'MONITORING PASSED: Prometheus target UP and Grafana healthy.'
+        }
+        unsuccessful {
+            echo 'Inspect monitoring stage and events. Preserve application workloads and Terraform state.'
+        }
+    }
+}
