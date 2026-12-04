@@ -1,8 +1,18 @@
 HELP.md
 target/
+node_modules/
+frontend/dist/
+frontend/.angular/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
+
+# Local credentials and Terraform working state
+keys.txt
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfvars
 
 ### STS ###
 .apt_generated
