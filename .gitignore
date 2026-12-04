@@ -49,3 +49,13 @@ settings.xml
 ### OS ###
 .DS_Store
 Thumbs.db
+
+### Terraform ###
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+crash.log
+override.tf
+override.tf.json

@@ -1,0 +1,6 @@
+.git
+.idea
+.mvn
+src
+*.log
+docker-compose.yml
