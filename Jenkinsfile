@@ -36,7 +36,7 @@ call mvnw.cmd -B clean verify
         stage('Analyse SonarQube') {
             steps {
                 withSonarQubeEnv('SonarQube') {
-                    bat 'call mvnw.cmd -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar'
+                    bat 'call mvnw.cmd -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar -Dsonar.projectKey=student-management'
                 }
             }
         }
