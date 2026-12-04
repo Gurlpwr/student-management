@@ -332,6 +332,26 @@ d’un accès réseau à Jenkins, SonarQube et Nexus.
 | `Deploy to EKS` | Charge `aws-credentials`, actualise le kubeconfig, vérifie les nœuds, applique les manifests et attend les rollouts. |
 | `post` | Affiche le résultat et envoie un courriel de succès ou d’échec. |
 
+### Déclenchement automatique par GitHub
+
+Le job Jenkins surveille la branche `departement` du dépôt
+`https://github.com/Gurlpwr/student-management.git`. Son déclencheur GitHub est
+activé ; un polling SCM toutes les cinq minutes sert également de solution de
+secours.
+
+Pour recevoir les événements `push`, Jenkins doit être accessible depuis
+GitHub. En développement local, un tunnel ngrok peut exposer le port Jenkins ;
+le webhook GitHub doit alors pointer vers
+`https://<URL-PUBLIQUE-NGROK>/github-webhook/`, avec le type de contenu
+`application/json` et l’événement **Just the push event**. Le tunnel ngrok doit
+rester actif. Son URL peut changer à son redémarrage : mettre à jour le webhook
+GitHub si nécessaire.
+
+Un statut HTTP `200` dans ngrok confirme la réception de la requête, mais la
+preuve que le pipeline a démarré est un nouveau build Jenkins marqué **Started
+by GitHub push**. Vérifier également la branche et le commit affichés dans les
+détails du build.
+
 ### Credentials Jenkins attendus
 
 Créez les credentials suivants dans Jenkins, sans écrire leurs valeurs dans le
