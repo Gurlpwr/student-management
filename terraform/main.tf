@@ -15,6 +15,10 @@ data "aws_iam_role" "lab_role" {
   name = "LabRole"
 }
 
+data "aws_iam_role" "eks_node_role" {
+  name = "c231366a5819305l18773622t1w799398370-LabEksNodeRole-5wE1tLea1MMg"
+}
+
 data "aws_vpc" "default" {
   default = true
 }
@@ -62,7 +66,7 @@ resource "aws_security_group_rule" "allow_frontend_nodeport_30080" {
 resource "aws_eks_node_group" "student_nodes" {
   cluster_name    = aws_eks_cluster.student_eks.name
   node_group_name = "student-nodes"
-  node_role_arn   = data.aws_iam_role.lab_role.arn
+  node_role_arn   = data.aws_iam_role.eks_node_role.arn
   subnet_ids      = data.aws_subnets.eks_subnets.ids
   instance_types  = ["t3.medium"]
 
