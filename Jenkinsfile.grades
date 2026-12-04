@@ -1,0 +1,124 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        booleanParam(name: 'DEPLOY_TO_AWS', defaultValue: false,
+                     description: 'Executer les stages AWS / Terraform / Kubernetes (Learner Lab demarre)')
+    }
+
+    environment {
+        SONAR_HOST_URL = 'http://sonarqube:9000'
+        NEXUS_SNAPSHOTS = 'http://nexus:8081/repository/grades-snapshots/'
+        DOCKER_IMAGE   = 'zeineb44/grades-service'
+        AWS_REGION     = 'us-east-1'
+    }
+
+    stages {
+        stage('Checkout Git') {
+            steps {
+                git branch: 'feature/grades-management',
+                    url: 'https://github.com/Gurlpwr/student-management.git'
+            }
+        }
+
+        stage('Mvn Clean') {
+            steps {
+                sh 'mvn -B clean'
+            }
+        }
+
+        stage('Artifact Construction') {
+            steps {
+                sh 'mvn -B package -DskipTests'
+            }
+        }
+
+        stage('Unit Tests') {
+            steps {
+                sh 'mvn -B test'
+            }
+            post {
+                always {
+                    junit 'target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('Mvn SonarQube') {
+            steps {
+                withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+                    sh 'mvn -B sonar:sonar -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.token=$SONAR_TOKEN'
+                }
+            }
+        }
+
+        stage('Publish to Nexus') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'nexus-credentials',
+                                                  usernameVariable: 'NEXUS_USER',
+                                                  passwordVariable: 'NEXUS_PASSWORD')]) {
+                    sh 'mvn -B -s settings-ci.xml deploy -DskipTests -DaltDeploymentRepository=nexus-snapshots::$NEXUS_SNAPSHOTS'
+                }
+            }
+        }
+
+        stage('Building our Image') {
+            steps {
+                sh 'docker build -t $DOCKER_IMAGE:$BUILD_NUMBER -t $DOCKER_IMAGE:latest .'
+            }
+        }
+
+        stage('Deploy our Image') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-creds',
+                                                  usernameVariable: 'DOCKER_USER',
+                                                  passwordVariable: 'DOCKER_PASS')]) {
+                    sh '''
+                        echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                        docker push $DOCKER_IMAGE:$BUILD_NUMBER
+                        docker push $DOCKER_IMAGE:latest
+                        docker logout
+                    '''
+                }
+            }
+        }
+
+        stage('Test AWS Credentials') {
+            when { expression { params.DEPLOY_TO_AWS } }
+            steps {
+                echo 'TODO phase 7 : aws sts get-caller-identity'
+            }
+        }
+
+        stage('Setup Terraform') {
+            when { expression { params.DEPLOY_TO_AWS } }
+            steps {
+                echo 'TODO phase 7 : terraform init / apply'
+            }
+        }
+
+        stage('Update Kubeconfig') {
+            when { expression { params.DEPLOY_TO_AWS } }
+            steps {
+                echo 'TODO phase 7 : aws eks update-kubeconfig'
+            }
+        }
+
+        stage('Deploy to AWS Kubernetes') {
+            when { expression { params.DEPLOY_TO_AWS } }
+            steps {
+                echo 'TODO phase 7 : kubectl apply'
+            }
+        }
+    }
+
+    post {
+        success { echo "Pipeline OK : image $DOCKER_IMAGE:$BUILD_NUMBER" }
+        failure { echo 'Pipeline en echec : voir la console' }
+    }
+}
