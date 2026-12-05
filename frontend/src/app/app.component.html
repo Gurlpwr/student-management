@@ -1,0 +1,150 @@
+<header class="topbar">
+  <a class="brand" href="/" aria-label="Gestion universitaire">
+    <span class="brand-mark">U</span>
+    <span>Campus<span class="brand-light">Flow</span></span>
+  </a>
+  <span class="topbar-label"><span class="status-dot"></span> API Département</span>
+</header>
+
+<main class="page-shell">
+  <section class="intro">
+    <div>
+      <p class="eyebrow">ADMINISTRATION · ORGANISATION</p>
+      <h1>Départements</h1>
+      <p class="subtitle">Gérez les départements et leurs informations en un seul endroit.</p>
+    </div>
+    <div class="summary-card">
+      <span class="summary-icon" aria-hidden="true">▦</span>
+      <div>
+        <strong>{{ departments.length }}</strong>
+        <span>département{{ departments.length > 1 ? 's' : '' }}</span>
+      </div>
+    </div>
+  </section>
+
+  <div *ngIf="errorMessage" class="notice notice-error" role="alert">
+    <span class="notice-icon" aria-hidden="true">!</span>
+    <span>{{ errorMessage }}</span>
+    <button type="button" class="notice-close" aria-label="Fermer" (click)="errorMessage = ''">×</button>
+  </div>
+  <div *ngIf="successMessage" class="notice notice-success" role="status">
+    <span class="notice-icon" aria-hidden="true">✓</span>
+    <span>{{ successMessage }}</span>
+    <button type="button" class="notice-close" aria-label="Fermer" (click)="successMessage = ''">×</button>
+  </div>
+
+  <section class="workspace">
+    <section class="panel directory-panel">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">ANNUAIRE</p>
+          <h2>Liste des départements</h2>
+        </div>
+        <button type="button" class="button button-quiet" (click)="loadDepartments()" [disabled]="loading">
+          <span aria-hidden="true">↻</span> Actualiser
+        </button>
+      </div>
+
+      <label class="search-box">
+        <span aria-hidden="true">⌕</span>
+        <input
+          type="search"
+          placeholder="Rechercher par nom, lieu, téléphone..."
+          [value]="searchTerm"
+          (input)="searchTerm = $any($event.target).value"
+          aria-label="Rechercher un département">
+      </label>
+
+      <div *ngIf="loading" class="loading-state">
+        <span class="spinner" aria-hidden="true"></span>
+        Chargement des départements...
+      </div>
+
+      <div *ngIf="!loading && filteredDepartments.length === 0" class="empty-state">
+        <span class="empty-icon" aria-hidden="true">▤</span>
+        <h3>{{ searchTerm ? 'Aucun résultat' : 'Aucun département pour le moment' }}</h3>
+        <p>{{ searchTerm ? 'Essayez un autre terme de recherche.' : 'Créez un département avec le formulaire.' }}</p>
+      </div>
+
+      <div *ngIf="!loading && filteredDepartments.length > 0" class="department-list">
+        <article class="department-card" *ngFor="let department of filteredDepartments">
+          <div class="department-avatar">{{ department.name.charAt(0).toUpperCase() || 'D' }}</div>
+          <div class="department-info">
+            <div class="department-title">
+              <h3>{{ department.name }}</h3>
+              <span class="id-badge">#{{ department.idDepartment }}</span>
+            </div>
+            <div class="department-details">
+              <span><span aria-hidden="true">⌖</span>{{ department.location || 'Lieu non renseigné' }}</span>
+              <span><span aria-hidden="true">☎</span>{{ department.phone || 'Téléphone non renseigné' }}</span>
+              <span><span aria-hidden="true">♙</span>{{ department.head || 'Responsable non renseigné' }}</span>
+            </div>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="icon-button edit-button" (click)="editDepartment(department)"
+                    [attr.aria-label]="'Modifier ' + department.name" title="Modifier">✎</button>
+            <button type="button" class="icon-button delete-button" (click)="deleteDepartment(department)"
+                    [attr.aria-label]="'Supprimer ' + department.name" title="Supprimer">⌫</button>
+          </div>
+        </article>
+      </div>
+      <footer class="list-footer" *ngIf="!loading && departments.length > 0">
+        Affichage de {{ filteredDepartments.length }} sur {{ departments.length }} département{{ departments.length > 1 ? 's' : '' }}
+      </footer>
+    </section>
+
+    <aside class="panel form-panel">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">{{ editingDepartmentId === null ? 'NOUVELLE ENTRÉE' : 'MISE À JOUR' }}</p>
+          <h2>{{ editingDepartmentId === null ? 'Créer un département' : 'Modifier le département' }}</h2>
+        </div>
+        <span class="form-mark" aria-hidden="true">{{ editingDepartmentId === null ? '+' : '✎' }}</span>
+      </div>
+
+      <form [formGroup]="departmentForm" (ngSubmit)="saveDepartment()" novalidate>
+        <label class="field">
+          <span>Nom du département <i>*</i></span>
+          <input formControlName="name" placeholder="Ex. Informatique" autocomplete="organization">
+          <small *ngIf="departmentForm.controls.name.touched && departmentForm.controls.name.invalid">
+            Le nom est obligatoire (100 caractères maximum).
+          </small>
+        </label>
+        <label class="field">
+          <span>Emplacement <i>*</i></span>
+          <input formControlName="location" placeholder="Ex. Campus principal">
+          <small *ngIf="departmentForm.controls.location.touched && departmentForm.controls.location.invalid">
+            L’emplacement est obligatoire (120 caractères maximum).
+          </small>
+        </label>
+        <label class="field">
+          <span>Téléphone <i>*</i></span>
+          <input formControlName="phone" type="tel" placeholder="Ex. +216 70 000 000" autocomplete="tel">
+          <small *ngIf="departmentForm.controls.phone.touched && departmentForm.controls.phone.invalid">
+            Le téléphone est obligatoire (30 caractères maximum).
+          </small>
+        </label>
+        <label class="field">
+          <span>Chef de département <i>*</i></span>
+          <input formControlName="head" placeholder="Ex. Dr. Amira Ben Ali">
+          <small *ngIf="departmentForm.controls.head.touched && departmentForm.controls.head.invalid">
+            Le responsable est obligatoire (100 caractères maximum).
+          </small>
+        </label>
+
+        <div class="form-actions">
+          <button *ngIf="editingDepartmentId !== null" type="button" class="button button-quiet"
+                  (click)="cancelEdit()" [disabled]="saving">Annuler</button>
+          <button type="submit" class="button button-primary" [disabled]="saving">
+            <span *ngIf="!saving">{{ editingDepartmentId === null ? '＋ Ajouter le département' : 'Enregistrer les modifications' }}</span>
+            <span *ngIf="saving"><span class="spinner spinner-light" aria-hidden="true"></span> Enregistrement...</span>
+          </button>
+        </div>
+      </form>
+
+      <div class="form-hint"><span aria-hidden="true">ⓘ</span> Les champs marqués d’un astérisque sont obligatoires.</div>
+    </aside>
+  </section>
+
+  <footer class="page-footer">CampusFlow <span>·</span> Gestion des départements</footer>
+</main>

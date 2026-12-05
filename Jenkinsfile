@@ -5,8 +5,18 @@ pipeline {
         timestamps()
     }
 
+    parameters {
+        booleanParam(
+            name: 'DEPLOY_TO_EKS',
+            defaultValue: false,
+            description: 'Deploy the built image to the configured EKS cluster.'
+        )
+    }
+
     environment {
         DOCKER_IMAGE = 'nourbenibrahim/student-management'
+        AWS_REGION   = 'us-east-1'
+        EKS_CLUSTER  = 'student-management-eks'
     }
 
     stages {
@@ -69,6 +79,46 @@ docker push %DOCKER_IMAGE%:enrollment-v1
 if errorlevel 1 exit /b 1
 docker push %DOCKER_IMAGE%:build-%BUILD_NUMBER%
 if errorlevel 1 exit /b 1
+'''
+                }
+            }
+        }
+
+        stage('Deploy to EKS') {
+            when {
+                expression { params.DEPLOY_TO_EKS }
+            }
+            steps {
+                withCredentials([file(
+                    credentialsId: 'aws-credentials',
+                    variable: 'AWS_SHARED_CREDENTIALS_FILE'
+                )]) {
+                    bat '''
+@echo off
+set "AWS_DEFAULT_REGION=%AWS_REGION%"
+set "KUBECONFIG=%WORKSPACE%\\.kube\\config-%BUILD_NUMBER%"
+if not exist "%WORKSPACE%\\.kube" mkdir "%WORKSPACE%\\.kube"
+aws sts get-caller-identity >NUL
+if errorlevel 1 exit /b 1
+aws eks update-kubeconfig --region %AWS_REGION% --name %EKS_CLUSTER%
+if errorlevel 1 exit /b 1
+kubectl get secret mysql-secret >NUL
+if errorlevel 1 (
+  echo Required Kubernetes secret mysql-secret is missing from the cluster.
+  exit /b 1
+)
+kubectl apply -f k8s\\mysql.yaml
+if errorlevel 1 exit /b 1
+kubectl rollout status deployment/mysql --timeout=300s
+if errorlevel 1 exit /b 1
+kubectl apply -f k8s\\student-management.yaml
+if errorlevel 1 exit /b 1
+kubectl set image deployment/student-management student-management=%DOCKER_IMAGE%:build-%BUILD_NUMBER%
+if errorlevel 1 exit /b 1
+kubectl rollout status deployment/student-management --timeout=300s
+if errorlevel 1 exit /b 1
+kubectl get pods,services
+del "%KUBECONFIG%" 2>NUL
 '''
                 }
             }
