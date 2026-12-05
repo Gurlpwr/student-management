@@ -1,88 +1,103 @@
 terraform {
+  required_version = ">= 1.6.0"
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.0"
+      version = "~> 6.0"
     }
   }
 }
 
 provider "aws" {
-  region = "us-east-1"
-}
-
-data "aws_iam_role" "lab_role" {
-  name = "LabRole"
-}
-
-data "aws_iam_role" "eks_node_role" {
-  name = "c231366a5819305l18773622t1w799398370-LabEksNodeRole-5wE1tLea1MMg"
+  region = var.aws_region
 }
 
 data "aws_vpc" "default" {
   default = true
 }
 
-data "aws_subnets" "eks_subnets" {
+data "aws_subnets" "default" {
   filter {
     name   = "vpc-id"
     values = [data.aws_vpc.default.id]
   }
+
   filter {
-    name   = "availability-zone"
-    values = ["us-east-1a", "us-east-1b", "us-east-1c", "us-east-1d", "us-east-1f"]
+    name   = "default-for-az"
+    values = ["true"]
+  }
+
+  filter {
+    name = "availability-zone"
+    values = [
+      "us-east-1a",
+      "us-east-1b",
+      "us-east-1c",
+      "us-east-1d",
+      "us-east-1f",
+    ]
   }
 }
 
-resource "aws_eks_cluster" "student_eks" {
-  name     = "student-eks"
-  role_arn = data.aws_iam_role.lab_role.arn
+data "aws_iam_role" "cluster" {
+  name = var.cluster_role_name
+}
+
+data "aws_iam_role" "node" {
+  name = var.node_role_name
+}
+
+resource "aws_eks_cluster" "student_management" {
+  name     = var.cluster_name
+  role_arn = data.aws_iam_role.cluster.arn
 
   vpc_config {
-    subnet_ids              = data.aws_subnets.eks_subnets.ids
-    endpoint_public_access  = true
+    subnet_ids              = data.aws_subnets.default.ids
     endpoint_private_access = true
+    endpoint_public_access  = true
+    public_access_cidrs     = [var.allowed_cidr]
+  }
+
+  access_config {
+    authentication_mode                         = "API_AND_CONFIG_MAP"
+    bootstrap_cluster_creator_admin_permissions = true
+  }
+
+  lifecycle {
+    precondition {
+      condition     = length(data.aws_subnets.default.ids) >= 2
+      error_message = "EKS needs at least two default subnets in the VPC."
+    }
+  }
+
+  tags = {
+    Project     = "student-management"
+    Environment = "dev"
+    ManagedBy   = "Terraform"
   }
 }
 
-resource "aws_security_group_rule" "allow_nodeport_30089" {
-  type              = "ingress"
-  from_port         = 30089
-  to_port           = 30089
-  protocol          = "tcp"
-  cidr_blocks       = ["0.0.0.0/0"]
-  security_group_id = aws_eks_cluster.student_eks.vpc_config[0].cluster_security_group_id
-}
-
-resource "aws_security_group_rule" "allow_frontend_nodeport_30080" {
-  type              = "ingress"
-  from_port         = 30080
-  to_port           = 30080
-  protocol          = "tcp"
-  cidr_blocks       = ["0.0.0.0/0"]
-  security_group_id = aws_eks_cluster.student_eks.vpc_config[0].cluster_security_group_id
-}
-
-resource "aws_eks_node_group" "student_nodes" {
-  cluster_name    = aws_eks_cluster.student_eks.name
-  node_group_name = "student-nodes"
-  node_role_arn   = data.aws_iam_role.eks_node_role.arn
-  subnet_ids      = data.aws_subnets.eks_subnets.ids
-  instance_types  = ["t3.medium"]
+resource "aws_eks_node_group" "student_management" {
+  cluster_name    = aws_eks_cluster.student_management.name
+  node_group_name = "${var.cluster_name}-nodes"
+  node_role_arn   = data.aws_iam_role.node.arn
+  subnet_ids      = data.aws_subnets.default.ids
+  instance_types  = [var.node_instance_type]
 
   scaling_config {
-    desired_size = 2
-    max_size     = 2
+    desired_size = 1
     min_size     = 1
+    max_size     = 1
   }
 
-  depends_on = [aws_eks_cluster.student_eks]
-}
+  update_config {
+    max_unavailable = 1
+  }
 
-output "eks_cluster_name" {
-  value = aws_eks_cluster.student_eks.name
-}
-
-output "eks_cluster_endpoint" {
-  value = aws_eks_cluster.student_eks.endpoint
+  tags = {
+    Project     = "student-management"
+    Environment = "dev"
+    ManagedBy   = "Terraform"
+  }
 }

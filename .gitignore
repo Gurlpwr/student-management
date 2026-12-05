@@ -41,3 +41,14 @@ build/
 
 ### VS Code ###
 .vscode/
+.sonar/
+
+### Terraform ###
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+*.tfplan
+crash.log
+crash.*.log
