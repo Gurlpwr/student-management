@@ -520,6 +520,7 @@ actuel sans l’avoir vérifié le jour même.
 Commandes de diagnostic utiles :
 
 ```powershell
+
 kubectl describe pod <nom-du-pod>
 kubectl logs deployment/student-management
 kubectl rollout status deployment/student-management
@@ -527,11 +528,6 @@ kubectl rollout status deployment/student-management-frontend
 ```
 
 ## Améliorations possibles
-
-- remplacer les NodePorts publics par un Ingress avec HTTPS et une politique
-  réseau limitée ;
-- stocker les mots de passe dans des Kubernetes Secrets ou un gestionnaire de
-  secrets plutôt que dans les manifests ;
 - activer un volume persistant pour les données MySQL et définir des sauvegardes ;
 - gérer les valeurs d’environnement par variables Terraform et configurations
   spécifiques à chaque environnement ;
