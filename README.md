@@ -528,9 +528,7 @@ kubectl rollout status deployment/student-management-frontend
 ```
 
 ## Améliorations possibles
-- activer un volume persistant pour les données MySQL et définir des sauvegardes ;
-- gérer les valeurs d’environnement par variables Terraform et configurations
-  spécifiques à chaque environnement ;
+
 - faire échouer explicitement le pipeline si le déploiement est obligatoire
   mais que les nœuds ne sont pas prêts, ou distinguer clairement le résultat CI
   du résultat CD ;
