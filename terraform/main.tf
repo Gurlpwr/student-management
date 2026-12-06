@@ -1,4 +1,4 @@
-terraform {
+﻿terraform {
   required_version = ">= 1.5.0"
 
   required_providers {
@@ -17,79 +17,74 @@ data "aws_vpc" "default" {
   default = true
 }
 
-data "aws_subnets" "default" {
+# EKS control plane does not support some AZs in us-east-1 (e.g. us-east-1e).
+# Filter to commonly supported AZs for Learner Lab/default VPC.
+data "aws_subnets" "eks_supported" {
   filter {
     name   = "vpc-id"
     values = [data.aws_vpc.default.id]
   }
-}
-
-data "aws_ami" "ubuntu" {
-  most_recent = true
-  owners      = ["099720109477"] # Canonical
 
   filter {
-    name   = "name"
-    values = ["ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*"]
-  }
-
-  filter {
-    name   = "virtualization-type"
-    values = ["hvm"]
+    name   = "availability-zone"
+    values = ["us-east-1a", "us-east-1b", "us-east-1c", "us-east-1d", "us-east-1f"]
   }
 }
 
-resource "aws_security_group" "student_app_sg" {
-  name        = "${var.project_name}-sg"
-  description = "Allow HTTP (8089) and SSH (22) for student-management"
-  vpc_id      = data.aws_vpc.default.id
+# -------------------------
+# IAM roles (AWS Academy Learner Lab provides these)
+# Do NOT create IAM roles in Learner Lab; reference existing ones.
+# -------------------------
+data "aws_iam_role" "eks_cluster_role" {
+  name = var.eks_cluster_role_name
+}
 
-  ingress {
-    description = "Spring Boot App"
-    from_port   = 8089
-    to_port     = 8089
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+data "aws_iam_role" "eks_node_role" {
+  name = var.eks_node_role_name
+}
 
-  ingress {
-    description = "SSH"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = [var.allowed_ssh_cidr]
-  }
+# -------------------------
+# EKS Cluster
+# -------------------------
+resource "aws_eks_cluster" "this" {
+  name     = var.cluster_name
+  role_arn = data.aws_iam_role.eks_cluster_role.arn
+  version  = var.kubernetes_version
 
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+  vpc_config {
+    subnet_ids              = data.aws_subnets.eks_supported.ids
+    endpoint_public_access  = true
+    endpoint_private_access = false
   }
 
   tags = {
-    Name    = "${var.project_name}-sg"
     Project = var.project_name
   }
 }
 
-resource "aws_instance" "student_app" {
-  ami                         = data.aws_ami.ubuntu.id
-  instance_type               = var.instance_type
-  subnet_id                   = data.aws_subnets.default.ids[0]
-  vpc_security_group_ids      = [aws_security_group.student_app_sg.id]
-  associate_public_ip_address = true
+# -------------------------
+# EKS Managed Node Group
+# -------------------------
+resource "aws_eks_node_group" "this" {
+  cluster_name    = aws_eks_cluster.this.name
+  node_group_name = "${var.project_name}-nodes"
+  node_role_arn   = data.aws_iam_role.eks_node_role.arn
+  subnet_ids      = data.aws_subnets.eks_supported.ids
 
-  user_data = <<-EOF
-              #!/bin/bash
-              apt-get update -y
-              apt-get install -y docker.io
-              systemctl enable docker
-              systemctl start docker
-              EOF
+  instance_types = [var.node_instance_type]
+  ami_type       = "AL2_x86_64"
+  capacity_type  = "ON_DEMAND"
+  disk_size      = 20
+
+  scaling_config {
+    desired_size = var.node_desired_size
+    min_size     = 1
+    max_size     = 2
+  }
 
   tags = {
-    Name    = "${var.project_name}-ec2"
     Project = var.project_name
   }
+
+  depends_on = [aws_eks_cluster.this]
 }

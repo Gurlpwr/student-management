@@ -1,9 +1,34 @@
-output "ec2_public_ip" {
-  description = "Adresse IP publique de l'instance EC2"
-  value       = aws_instance.student_app.public_ip
+output "cluster_name" {
+  description = "Nom du cluster EKS"
+  value       = aws_eks_cluster.this.name
 }
 
-output "app_url" {
-  description = "URL d'accès à l'application Student Management"
-  value       = "http://${aws_instance.student_app.public_ip}:8089/student/students/getAllStudents"
+output "cluster_endpoint" {
+  description = "Endpoint API du cluster EKS"
+  value       = aws_eks_cluster.this.endpoint
+}
+
+output "cluster_version" {
+  description = "Version Kubernetes du cluster"
+  value       = aws_eks_cluster.this.version
+}
+
+output "node_group_name" {
+  description = "Nom du node group"
+  value       = aws_eks_node_group.this.node_group_name
+}
+
+output "node_group_role_arn" {
+  description = "ARN du role IAM utilise par les noeuds"
+  value       = aws_eks_node_group.this.node_role_arn
+}
+
+output "region" {
+  description = "Region AWS"
+  value       = var.aws_region
+}
+
+output "kubeconfig_command" {
+  description = "Commande pour configurer kubectl"
+  value       = "aws eks update-kubeconfig --name ${aws_eks_cluster.this.name} --region ${var.aws_region}"
 }
