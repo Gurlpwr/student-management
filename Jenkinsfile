@@ -89,10 +89,11 @@ if errorlevel 1 exit /b 1
                 expression { params.DEPLOY_TO_EKS }
             }
             steps {
-                withCredentials([file(
-                    credentialsId: 'aws-credentials',
-                    variable: 'AWS_SHARED_CREDENTIALS_FILE'
-                )]) {
+                withCredentials([
+                    string(credentialsId: 'aws-access-key', variable: 'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId: 'aws-secret-key', variable: 'AWS_SECRET_ACCESS_KEY'),
+                    string(credentialsId: 'aws-session-token', variable: 'AWS_SESSION_TOKEN')
+                ]) {
                     bat '''
 @echo off
 set "AWS_DEFAULT_REGION=%AWS_REGION%"
@@ -101,6 +102,8 @@ if not exist "%WORKSPACE%\\.kube" mkdir "%WORKSPACE%\\.kube"
 aws sts get-caller-identity >NUL
 if errorlevel 1 exit /b 1
 aws eks update-kubeconfig --region %AWS_REGION% --name %EKS_CLUSTER%
+if errorlevel 1 exit /b 1
+kubectl get nodes
 if errorlevel 1 exit /b 1
 kubectl get secret mysql-secret >NUL
 if errorlevel 1 (
@@ -117,7 +120,7 @@ kubectl set image deployment/student-management student-management=%DOCKER_IMAGE
 if errorlevel 1 exit /b 1
 kubectl rollout status deployment/student-management --timeout=300s
 if errorlevel 1 exit /b 1
-kubectl get pods,services
+kubectl get pods,services,endpoints
 del "%KUBECONFIG%" 2>NUL
 '''
                 }
