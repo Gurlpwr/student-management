@@ -14,8 +14,9 @@ pipeline {
     }
 
     environment {
-        DOCKER_IMAGE = 'nourbenibrahim/student-management'
-        AWS_REGION   = 'us-east-1'
+        DOCKER_IMAGE   = 'nourbenibrahim/student-management'
+        FRONTEND_IMAGE = 'nourbenibrahim/student-management-frontend'
+        AWS_REGION     = 'us-east-1'
         EKS_CLUSTER  = 'student-management-eks'
         NOTIFY_EMAIL = 'benbrahimn55@gmail.com'
     }
@@ -80,6 +81,12 @@ docker push %DOCKER_IMAGE%:enrollment-v1
 if errorlevel 1 exit /b 1
 docker push %DOCKER_IMAGE%:build-%BUILD_NUMBER%
 if errorlevel 1 exit /b 1
+docker build -f frontend\\Dockerfile.frontend -t %FRONTEND_IMAGE%:enrollment-v1 -t %FRONTEND_IMAGE%:build-%BUILD_NUMBER% frontend
+if errorlevel 1 exit /b 1
+docker push %FRONTEND_IMAGE%:enrollment-v1
+if errorlevel 1 exit /b 1
+docker push %FRONTEND_IMAGE%:build-%BUILD_NUMBER%
+if errorlevel 1 exit /b 1
 '''
                 }
             }
@@ -128,6 +135,14 @@ if errorlevel 1 exit /b 1
 kubectl apply -f k8s\\grafana.yaml
 if errorlevel 1 exit /b 1
 kubectl rollout status deployment/grafana --timeout=300s
+if errorlevel 1 exit /b 1
+kubectl apply -f k8s\\frontend-nginx-config.yaml
+if errorlevel 1 exit /b 1
+kubectl apply -f k8s\\frontend.yaml
+if errorlevel 1 exit /b 1
+kubectl set image deployment/student-management-frontend frontend=%FRONTEND_IMAGE%:build-%BUILD_NUMBER%
+if errorlevel 1 exit /b 1
+kubectl rollout status deployment/student-management-frontend --timeout=300s
 if errorlevel 1 exit /b 1
 kubectl get pods,services,endpoints
 del "%KUBECONFIG%" 2>NUL
