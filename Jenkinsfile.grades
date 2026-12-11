@@ -91,6 +91,113 @@ pipeline {
         stage('Test AWS Credentials') {
             when { expression { params.DEPLOY_TO_AWS } }
             steps {
+                withAws {
+                    sh 'aws sts get-caller-identity'
+                }
+            }
+        }
+
+        stage('Setup Terraform') {
+            when { expression { params.DEPLOY_TO_AWS } }
+            steps {
+                withAws {
+                    sh '''
+                        mkdir -p /var/jenkins_home/tfstate
+                        cd deploy/terraform
+                        terraform init -input=false
+                        terraform apply -auto-approve -input=false -state=/var/jenkins_home/tfstate/grades.tfstate
+                    '''
+                }
+            }
+        }
+
+        stage('Update Kubeconfig') {
+            when { expression { params.DEPLOY_TO_AWS } }
+            steps {
+                withAws {
+                    sh '''
+                        aws eks update-kubeconfig --name grades-eks --region $AWS_REGION
+                        kubectl get nodes -o wide
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy to AWS Kubernetes') {
+            when { expression { params.DEPLOY_TO_AWS } }
+            steps {
+                withAws {
+                    sh '''
+                        set -e
+                        kubectl get secret mysql-secret >/dev/null 2>&1 || \
+                          kubectl create secret generic mysql-secret --from-literal=password=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
+                        kubectl apply -f deploy/k8s/mysql.yaml -f deploy/k8s/service.yaml
+                        sed "s|IMAGE_PLACEHOLDER|$DOCKER_IMAGE:$BUILD_NUMBER|" deploy/k8s/deployment.yaml | kubectl apply -f -
+                        kubectl rollout status deployment/mysql-grades --timeout=300s
+                        kubectl rollout status deployment/grades-service --timeout=300s
+                        kubectl get pods,svc -o wide
+                        NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="ExternalIP")].address}')
+                        echo "URL : http://$NODE_IP:30090/student/swagger-ui/index.html"
+                        for i in 1 2 3 4 5 6; do
+                          curl -sf http://$NODE_IP:30090/student/grades && echo " -> endpoint /grades OK" && exit 0
+                          sleep 10
+                        done
+                        echo "endpoint /grades inaccessible" && exit 1
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+                always {
+                    junit 'target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('Mvn SonarQube') {
+            steps {
+                withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+                    sh 'mvn -B sonar:sonar -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.token=$SONAR_TOKEN'
+                }
+            }
+        }
+
+        stage('Publish to Nexus') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'nexus-credentials',
+                                                  usernameVariable: 'NEXUS_USER',
+                                                  passwordVariable: 'NEXUS_PASSWORD')]) {
+                    sh 'mvn -B -s settings-ci.xml deploy -DskipTests -DaltDeploymentRepository=nexus-snapshots::$NEXUS_SNAPSHOTS'
+                }
+            }
+        }
+
+        stage('Building our Image') {
+            steps {
+                sh 'docker build -t $DOCKER_IMAGE:$BUILD_NUMBER -t $DOCKER_IMAGE:latest .'
+            }
+        }
+
+        stage('Deploy our Image') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-creds',
+                                                  usernameVariable: 'DOCKER_USER',
+                                                  passwordVariable: 'DOCKER_PASS')]) {
+                    sh '''
+                        echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                        docker push $DOCKER_IMAGE:$BUILD_NUMBER
+                        docker push $DOCKER_IMAGE:latest
+                        docker logout
+                    '''
+                }
+            }
+        }
+
+        stage('Test AWS Credentials') {
+            when { expression { params.DEPLOY_TO_AWS } }
+            steps {
                 echo 'TODO phase 7 : aws sts get-caller-identity'
             }
         }
@@ -120,5 +227,15 @@ pipeline {
     post {
         success { echo "Pipeline OK : image $DOCKER_IMAGE:$BUILD_NUMBER" }
         failure { echo 'Pipeline en echec : voir la console' }
+    }
+}
+
+def withAws(Closure body) {
+    withCredentials([file(credentialsId: 'aws-credentials', variable: 'AWS_CRED_FILE')]) {
+        withEnv(["AWS_SHARED_CREDENTIALS_FILE=${AWS_CRED_FILE}",
+                 "AWS_DEFAULT_REGION=${env.AWS_REGION}",
+                 "KUBECONFIG=${env.WORKSPACE}/kubeconfig"]) {
+            body()
+        }
     }
 }
