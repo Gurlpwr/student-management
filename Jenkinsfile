@@ -5,6 +5,10 @@ pipeline {
         timestamps()
     }
 
+    triggers {
+        githubPush()
+    }
+
     parameters {
         booleanParam(
             name: 'DEPLOY_TO_EKS',
