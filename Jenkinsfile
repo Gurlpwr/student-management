@@ -17,6 +17,7 @@ pipeline {
         DOCKER_IMAGE = 'nourbenibrahim/student-management'
         AWS_REGION   = 'us-east-1'
         EKS_CLUSTER  = 'student-management-eks'
+        NOTIFY_EMAIL = 'benbrahimn55@gmail.com'
     }
 
     stages {
@@ -132,6 +133,25 @@ del "%KUBECONFIG%" 2>NUL
         always {
             junit testResults: 'target/surefire-reports/*.xml', allowEmptyResults: true
             archiveArtifacts artifacts: 'target/*.jar', allowEmptyArchive: true, fingerprint: true
+        }
+        success {
+            emailext(
+                to: "${env.NOTIFY_EMAIL}",
+                subject: "SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: """<p>Pipeline <b>${env.JOB_NAME} #${env.BUILD_NUMBER}</b> succeeded.</p>
+                         <p>Build URL: <a href="${env.BUILD_URL}">${env.BUILD_URL}</a></p>""",
+                mimeType: 'text/html'
+            )
+        }
+        failure {
+            emailext(
+                to: "${env.NOTIFY_EMAIL}",
+                subject: "FAILURE: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: """<p>Pipeline <b>${env.JOB_NAME} #${env.BUILD_NUMBER}</b> failed.</p>
+                         <p>Check console output: <a href="${env.BUILD_URL}console">${env.BUILD_URL}console</a></p>""",
+                mimeType: 'text/html',
+                attachLog: true
+            )
         }
     }
 }
