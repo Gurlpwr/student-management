@@ -5,10 +5,6 @@ pipeline {
         timestamps()
     }
 
-    triggers {
-        githubPush()
-    }
-
     parameters {
         booleanParam(
             name: 'DEPLOY_TO_EKS',
@@ -124,6 +120,14 @@ if errorlevel 1 exit /b 1
 kubectl set image deployment/student-management student-management=%DOCKER_IMAGE%:build-%BUILD_NUMBER%
 if errorlevel 1 exit /b 1
 kubectl rollout status deployment/student-management --timeout=300s
+if errorlevel 1 exit /b 1
+kubectl apply -f k8s\\prometheus.yaml
+if errorlevel 1 exit /b 1
+kubectl rollout status deployment/prometheus --timeout=300s
+if errorlevel 1 exit /b 1
+kubectl apply -f k8s\\grafana.yaml
+if errorlevel 1 exit /b 1
+kubectl rollout status deployment/grafana --timeout=300s
 if errorlevel 1 exit /b 1
 kubectl get pods,services,endpoints
 del "%KUBECONFIG%" 2>NUL
