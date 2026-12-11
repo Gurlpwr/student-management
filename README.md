@@ -1,5 +1,5 @@
-# Student Management
-
+# Student Management   maissa
+## Test du pipeline déclenché automatiquement
 Application **Spring Boot 3.5.5 / Java 17 / Maven** de gestion des étudiants
 (architecture : `StudentController → StudentDTO → StudentMapper → StudentService → StudentRepository → MySQL`).
 
