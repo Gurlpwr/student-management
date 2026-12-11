@@ -255,7 +255,7 @@ pipeline {
 | `Deploy to Nexus` | publie l'artefact Maven | stage passé build #16 |
 | `Build Docker Image` | construit `student-management:<build>` | image `:16` |
 | `Push to Docker Hub` | pousse `:16` + `:latest` | digest `73063d71…` |
-| `Deploy to AWS (EKS)` | `aws eks update-kubeconfig` + `kubectl apply` | **sauté** (creds AWS expirés) |
+| `Deploy to AWS (EKS)` | `aws eks update-kubeconfig` + `kubectl apply` | **build #18 : deploy réel OK** |
 
 ---
 
@@ -439,15 +439,31 @@ Prérequis : MySQL `studentdb` accessible sur `localhost:3306` (conteneur `stude
    - Event : **Just the push event**
    - Active : oui
 
-### Test réel effectué (et non simulé)
+### Tests réels effectués (et non simulés)
+
+**Test 1 — premier cycle**
 - Tunnel public temporaire Cloudflare vers Jenkins.
 - Webhook temporaire créé sur `Gurlpwr/student-management`.
 - **Vrai `git push`** du commit `596209d`.
 - Jenkins a démarré automatiquement le **build #16** :
   - Cause : `Started by GitHub push by maissaguizani53-star`
   - Résultat : **SUCCESS** (283 s)
-  - 20 tests verts, image poussée (`:16`, `:latest`), stage Deploy AWS sauté (creds expirés).
+  - 20 tests verts, image poussée (`:16`, `:latest`).
 - Nettoyage : webhook temporaire supprimé, tunnel arrêté.
+
+**Test 2 — après arrêt/redémarrage complet de la stack (`docker compose down` puis `up -d`, volumes conservés)**
+- Jenkins, SonarQube, Nexus et MySQL vérifiés `UP` avant le test.
+- Nouveau tunnel Cloudflare + nouveau webhook temporaire.
+- **Vrai `git push`** du commit `2a0ee0a`.
+- **Build #17 : SUCCESS** (355 s), cause `Started by GitHub push by maissaguizani53-star`.
+- Puis **build #18 lancé avec `DEPLOY_AWS=true` : SUCCESS** (486 s) :
+  - `aws eks update-kubeconfig` OK, 2 nœuds `Ready`,
+  - `deployment/student-management` mis à jour vers l'image `:18`, rollout terminé,
+  - 20 tests verts, image `:18` + `:latest` poussée.
+- Vérification HTTP sur l'ELB EKS : Swagger `200`, CRUD `create/get/update/delete` OK avec le JSON DTO.
+- Nettoyage : webhook temporaire supprimé, tunnel arrêté.
+
+> Les conteneurs Jenkins/Sonar/Nexus/MySQL restent **démarrés** après le test (prêts pour la démo).
 
 > Statut : **webhook réellement validé lors du test**. Il n'est pas permanent : il faut relancer un tunnel et repointer le webhook pour la démo.
 
@@ -503,7 +519,7 @@ Stages : Checkout -> Build & Test -> Sonar -> Nexus -> Docker Build -> Docker Hu
 | `StudentController` exposait l'entité JPA | pas de DTO | ajout DTO + Mapper, controller adapté |
 | `@MockBean` déprécié (Spring Boot 3.5) | nouvelle API de test | `@MockitoBean` |
 | Tests d'intégration dépendants de MySQL | datasource locale | MySQL `student-mysql` démarré + `DB_URL` en CI |
-| Creds AWS expirés | session Learner Lab | stage Deploy sauté ; nécessite nouveaux creds |
+| Creds AWS expirés (ancienne session) | session Learner Lab | creds mis à jour ; build #18 a déployé sur EKS avec succès |
 | Webhook pointant vers ngrok mort | anciennes sessions | tunnel neuf + webhook temporaire recréé pour le test |
 
 ---
@@ -527,7 +543,7 @@ Stages : Checkout -> Build & Test -> Sonar -> Nexus -> Docker Build -> Docker Hu
 | Webhook GitHub → Jenkins | **OK (testé)** | build #16 déclenché par push |
 | Docker build + push | **OK** | `:16` + `:latest` |
 | Sonar / Nexus | **OK** | stages passés build #16 |
-| Deploy EKS avec le nouveau code | **NON TESTÉ** | creds AWS session expirés |
+| Deploy EKS avec le nouveau code | **OK** | build #18 : rollout `student-management:18` + CRUD EKS vérifié |
 | Échec contrôlé | **OK (local)** | `BUILD FAILURE` démontré |
 
 ---
@@ -557,9 +573,15 @@ Stages : Checkout -> Build & Test -> Sonar -> Nexus -> Docker Build -> Docker Hu
 
 ---
 
-## 12) Déploiement EKS — état actuel
+## 12) Déploiement EKS — état actuel (vérifié)
 
-- Un déploiement `student-management` existe déjà sur le cluster `student-eks` (validé lors d'une session précédente).
-- Le build #16 a poussé la nouvelle image `maisaguizani/student-management:latest` (digest `73063d71…`).
-- Le redéploiement de **cette nouvelle version** est **en attente** : le token de session AWS Academy a expiré.
-- Dès que de nouveaux creds sont fournis (ou mis à jour dans Jenkins), relancer un build avec `DEPLOY_AWS=true` appliquera la nouvelle image.
+- Cluster `student-eks` (us-east-1) : **2 nœuds `Ready`**.
+- Build **#18** (avec `DEPLOY_AWS=true`) : **SUCCESS** (486 s).
+  - `deployment.apps/student-management` mis à jour vers l'image `maisaguizani/student-management:18`
+  - `deployment "student-management" successfully rolled out`
+  - Pod : `student-management-69b9f664dc-m6cxv  1/1 Running`
+  - Image `:18` **et** `:latest` poussées sur Docker Hub.
+- Service exposé : `student-management-service` (LoadBalancer)
+  `http://ab0bde00e17a84b6dba6307ad2072033-938045825.us-east-1.elb.amazonaws.com/student`
+- Vérifié en HTTP sur EKS : Swagger `200`, CRUD réel `create → get → update → delete` OK (JSON DTO).
+- Autres services du cluster : `mysql` (ClusterIP), `prometheus` et `grafana` (LoadBalancer, namespace `monitoring`).
