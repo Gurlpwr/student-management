@@ -6,6 +6,10 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    triggers {
+        githubPush()
+    }
+
     parameters {
         booleanParam(name: 'DEPLOY_TO_AWS', defaultValue: false,
                      description: 'Executer les stages AWS / Terraform / Kubernetes (Learner Lab demarre)')
@@ -150,8 +154,36 @@ pipeline {
     }
 
     post {
-        success { echo "Pipeline OK : image $DOCKER_IMAGE:$BUILD_NUMBER" }
-        failure { echo 'Pipeline en echec : voir la console' }
+        success {
+            script {
+                if (env.MAIL_TO) {
+                    mail to: env.MAIL_TO,
+                         subject: "[Jenkins] ${env.JOB_NAME} #${env.BUILD_NUMBER} - SUCCES",
+                         body: """Pipeline Grades reussi.
+
+Build    : #${env.BUILD_NUMBER}
+Branche  : feature/grades-management
+Image    : ${env.DOCKER_IMAGE}:${env.BUILD_NUMBER}
+Deploiement AWS : ${params.DEPLOY_TO_AWS}
+Details  : ${env.BUILD_URL}
+"""
+                }
+            }
+        }
+        failure {
+            script {
+                if (env.MAIL_TO) {
+                    mail to: env.MAIL_TO,
+                         subject: "[Jenkins] ${env.JOB_NAME} #${env.BUILD_NUMBER} - ECHEC",
+                         body: """Le pipeline Grades a echoue.
+
+Build    : #${env.BUILD_NUMBER}
+Branche  : feature/grades-management
+Console  : ${env.BUILD_URL}console
+"""
+                }
+            }
+        }
     }
 }
 
