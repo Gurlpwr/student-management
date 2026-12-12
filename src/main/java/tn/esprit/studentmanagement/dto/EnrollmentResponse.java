@@ -14,7 +14,7 @@ import java.time.LocalDate;
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder
-public class EnrollmentDTO {
+public class EnrollmentResponse {
     private Long idEnrollment;
     private LocalDate enrollmentDate;
     private Double grade;

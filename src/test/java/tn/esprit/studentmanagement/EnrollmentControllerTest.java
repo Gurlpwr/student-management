@@ -7,7 +7,8 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import tn.esprit.studentmanagement.controllers.EnrollmentController;
-import tn.esprit.studentmanagement.dto.EnrollmentDTO;
+import tn.esprit.studentmanagement.dto.EnrollmentRequest;
+import tn.esprit.studentmanagement.dto.EnrollmentResponse;
 import tn.esprit.studentmanagement.entities.Course;
 import tn.esprit.studentmanagement.entities.Enrollment;
 import tn.esprit.studentmanagement.entities.Status;
@@ -37,7 +38,7 @@ class EnrollmentControllerTest {
     private EnrollmentController controller;
 
     @Test
-    void getAllEnrollmentReturnsDtos() {
+    void getAllEnrollmentReturnsResponses() {
         Student student = new Student();
         student.setIdStudent(10L);
         Course course = new Course();
@@ -53,7 +54,7 @@ class EnrollmentControllerTest {
 
         when(enrollmentService.getAllEnrollments()).thenReturn(List.of(entity));
 
-        List<EnrollmentDTO> result = controller.getAllEnrollment();
+        List<EnrollmentResponse> result = controller.getAllEnrollment();
 
         assertEquals(1, result.size());
         assertEquals(1L, result.get(0).getIdEnrollment());
@@ -64,8 +65,8 @@ class EnrollmentControllerTest {
     }
 
     @Test
-    void createEnrollmentMapsDtoToEntityAndBack() {
-        EnrollmentDTO input = EnrollmentDTO.builder()
+    void createEnrollmentMapsRequestToEntityAndResponse() {
+        EnrollmentRequest input = EnrollmentRequest.builder()
                 .enrollmentDate(LocalDate.of(2026, 12, 1))
                 .grade(18.0)
                 .status(Status.ACTIVE)
@@ -78,7 +79,7 @@ class EnrollmentControllerTest {
 
         when(enrollmentService.saveEnrollment(any(Enrollment.class))).thenReturn(saved);
 
-        EnrollmentDTO result = controller.createEnrollment(input);
+        EnrollmentResponse result = controller.createEnrollment(input);
 
         assertNotNull(result);
         assertEquals(5L, result.getIdEnrollment());

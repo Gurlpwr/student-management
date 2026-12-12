@@ -1,7 +1,8 @@
 package tn.esprit.studentmanagement.mappers;
 
 import org.springframework.stereotype.Component;
-import tn.esprit.studentmanagement.dto.EnrollmentDTO;
+import tn.esprit.studentmanagement.dto.EnrollmentRequest;
+import tn.esprit.studentmanagement.dto.EnrollmentResponse;
 import tn.esprit.studentmanagement.entities.Course;
 import tn.esprit.studentmanagement.entities.Enrollment;
 import tn.esprit.studentmanagement.entities.Student;
@@ -9,11 +10,11 @@ import tn.esprit.studentmanagement.entities.Student;
 @Component
 public class EnrollmentMapper {
 
-    public EnrollmentDTO toDto(Enrollment enrollment) {
+    public EnrollmentResponse toResponse(Enrollment enrollment) {
         if (enrollment == null) {
             return null;
         }
-        return EnrollmentDTO.builder()
+        return EnrollmentResponse.builder()
                 .idEnrollment(enrollment.getIdEnrollment())
                 .enrollmentDate(enrollment.getEnrollmentDate())
                 .grade(enrollment.getGrade())
@@ -23,24 +24,24 @@ public class EnrollmentMapper {
                 .build();
     }
 
-    public Enrollment toEntity(EnrollmentDTO dto) {
-        if (dto == null) {
+    public Enrollment toEntity(EnrollmentRequest request) {
+        if (request == null) {
             return null;
         }
         Enrollment enrollment = new Enrollment();
-        enrollment.setIdEnrollment(dto.getIdEnrollment());
-        enrollment.setEnrollmentDate(dto.getEnrollmentDate());
-        enrollment.setGrade(dto.getGrade());
-        enrollment.setStatus(dto.getStatus());
+        enrollment.setIdEnrollment(request.getIdEnrollment());
+        enrollment.setEnrollmentDate(request.getEnrollmentDate());
+        enrollment.setGrade(request.getGrade());
+        enrollment.setStatus(request.getStatus());
 
-        if (dto.getStudentId() != null) {
+        if (request.getStudentId() != null) {
             Student student = new Student();
-            student.setIdStudent(dto.getStudentId());
+            student.setIdStudent(request.getStudentId());
             enrollment.setStudent(student);
         }
-        if (dto.getCourseId() != null) {
+        if (request.getCourseId() != null) {
             Course course = new Course();
-            course.setIdCourse(dto.getCourseId());
+            course.setIdCourse(request.getCourseId());
             enrollment.setCourse(course);
         }
         return enrollment;
