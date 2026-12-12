@@ -69,6 +69,6 @@ Checkout → Build & Test (Maven + JUnit + JaCoCo) → SonarQube → Deploy to N
 
 ```powershell
 docker compose up -d      # Jenkins :8080, SonarQube :9000, Nexus :8081
-```
+```## Démonstration CI/CD — déclenchement automatique du pipeline
 
-<!-- Demo pipeline webhook test - 2026-12-11 22:09 -->
+## Démonstration CI/CD — déclenchement automatique du pipeline
