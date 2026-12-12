@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: hajerbgh/student-management-frontend:latest
+          image: nourbenibrahim/student-management-frontend:enrollment-v1
           imagePullPolicy: Always
           ports:
             - name: http

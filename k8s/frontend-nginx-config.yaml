@@ -11,7 +11,7 @@ data:
         index index.html;
 
         location /student/ {
-            proxy_pass http://student-management-service:8089/student/;
+            proxy_pass http://student-management:8089/student/;
             proxy_http_version 1.1;
             proxy_set_header Origin "";
             proxy_set_header Host $host;
